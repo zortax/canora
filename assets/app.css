@@ -705,6 +705,11 @@
         min-width: 0;
     }
     .queue__row:hover { background-color: var(--zui-color-accent); }
+    /* A row of what comes next: the words, and a cross that shows under the pointer. */
+    .queue__row-next { display: flex; flex-direction: row; align-items: center; gap: var(--zui-space-xs); }
+    .queue__text { flex: 1 1 0; min-width: 0; }
+    .zui-button.queue__drop { display: none; flex: 0 0 auto; }
+    .queue__row-next:hover .zui-button.queue__drop { display: flex; }
     .queue__row-on .queue__title { color: var(--zui-color-primary); }
     .queue__title { font-size: var(--zui-type-size-sm); line-height: 1.25; text-wrap-mode: nowrap; }
     .queue__artist {

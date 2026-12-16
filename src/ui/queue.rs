@@ -1,7 +1,8 @@
 //! What plays next.
 //!
 //! The list opens over the bar rather than beside it, so the window keeps its shape. Rows here
-//! carry no icons: the list can be long, and every icon costs a rasteriser pass.
+//! carry no covers: the list can be long, and every picture costs a rasteriser pass. A press on
+//! a row plays it; the cross that shows under the pointer takes it out.
 
 use zgui::prelude::*;
 use zgui::vocab::HasPopup;
@@ -59,7 +60,23 @@ fn QueueTrigger() -> impl IntoView {
 /// What plays next.
 #[component]
 fn QueuePanel() -> impl IntoView {
-    let playback = ui().playback;
+    let app = ui();
+    let playback = app.playback;
+    let state = app.state;
+    let player = app.services.player.clone();
+
+    // Where the queue came from, as a reader knows it.
+    let source = Signal::derive_local(move || {
+        let context = playback.playing.with(|it| it.as_ref().map(|it| it.context.clone()))?;
+        let name = match context {
+            crate::player::PlayContext::Liked => "Liked Songs".to_owned(),
+            crate::player::PlayContext::Playlist(id) => state.known_playlist(&id)?.name,
+            crate::player::PlayContext::Album(_) => "an album".to_owned(),
+            crate::player::PlayContext::Radio { .. } => "a song radio".to_owned(),
+            crate::player::PlayContext::Adhoc => return None,
+        };
+        Some(format!("Playing from {}", format::truncate(&name, format::QUEUE)))
+    });
 
     let now = Signal::derive_local(move || {
         playback.playing.with(|playing| {
@@ -79,7 +96,9 @@ fn QueuePanel() -> impl IntoView {
                     .map(|(title, artist)| {
                         view! {
                             column(class = "queue__group") {
-                                text(class = "queue__label") {"Now playing"}
+                                text(class = "queue__label") {
+                                    {move || source.get().unwrap_or_else(|| "Now playing".to_owned())}
+                                }
                                 column(class = "queue__row queue__row-on") {
                                     text(class = "queue__title") {{title}}
                                     text(class = "queue__artist") {{artist}}
@@ -105,7 +124,8 @@ fn QueuePanel() -> impl IntoView {
                         upcoming
                             .iter()
                             .take(50)
-                            .map(|track| {
+                            .enumerate()
+                            .map(|(index, track)| {
                                 let title =
                                     format::truncate(&track.name, format::QUEUE).into_owned();
                                 let artist = format::truncate(
@@ -113,10 +133,29 @@ fn QueuePanel() -> impl IntoView {
                                     format::QUEUE,
                                 )
                                 .into_owned();
+                                let (jump, drop) = (player.clone(), player.clone());
                                 view! {
-                                    column(class = "queue__row") {
-                                        text(class = "queue__title") {{title}}
-                                        text(class = "queue__artist") {{artist}}
+                                    control(
+                                        class = "queue__row queue__row-next",
+                                        tabindex = Focus::Sequential,
+                                        on:click = move |_| jump.jump_to(index)
+                                    ) {
+                                        column(class = "queue__text") {
+                                            text(class = "queue__title") {{title}}
+                                            text(class = "queue__artist") {{artist}}
+                                        }
+                                        Button(
+                                            class = "queue__drop",
+                                            variant = ButtonVariant::Ghost,
+                                            size = ButtonSize::IconXs,
+                                            on:click:stop = move |_| drop.remove(index)
+                                        ) {
+                                            Icon(
+                                                svg = art::WINDOW_CLOSE,
+                                                size = IconSize::Xs,
+                                                label = "Remove from queue"
+                                            )
+                                        }
                                     }
                                 }
                                 .any()

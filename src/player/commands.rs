@@ -136,13 +136,11 @@ impl PlayerHandle {
     }
 
     /// Plays the track `index` places into the upcoming list.
-    #[allow(dead_code, reason = "the queue panel calls it")]
     pub fn jump_to(&self, index: usize) {
         self.send(PlayerCommand::JumpTo(index));
     }
 
     /// Takes the track `index` places into the upcoming list out of the queue.
-    #[allow(dead_code, reason = "the queue panel calls it")]
     pub fn remove(&self, index: usize) {
         self.send(PlayerCommand::Remove(index));
     }
