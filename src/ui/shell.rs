@@ -147,7 +147,19 @@ fn TopBar(
                 ) {
                     Icon(svg = art::CHEVRON_RIGHT, size = IconSize::Sm, label = "Forward")
                 }
-                box(class = "top__search") {
+                box(
+                    class = "top__search",
+                    // Escape empties the field and leaves the results for where the reader was.
+                    on:key_down = move |ev| {
+                        if ev.key == Key::Named(NamedKey::Escape) {
+                            state.query.set(String::new());
+                            if router.current() == Route::Search {
+                                router.back();
+                            }
+                            ev.stop_propagation();
+                        }
+                    }
+                ) {
                     InputGroup {
                         InputGroupAddon {
                             Icon(svg = art::SEARCH, size = IconSize::Xs)

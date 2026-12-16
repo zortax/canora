@@ -1,11 +1,13 @@
 //! The interface.
 
 pub mod art;
+pub mod cards;
 pub mod format;
 pub mod icons;
 pub mod like;
 pub mod list;
 pub mod motion;
+pub mod pills;
 pub mod player;
 pub mod queue;
 pub mod router;

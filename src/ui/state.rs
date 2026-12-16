@@ -64,6 +64,8 @@ pub struct AppState {
     pub sync_epoch: RwSignal<u64, LocalStorage>,
     /// What is in the search field.
     pub query: RwSignal<String, LocalStorage>,
+    /// Which tab of the results is open. It stays while the words change.
+    pub search_tab: RwSignal<String, LocalStorage>,
     /// Whether the library is being read again.
     pub syncing: RwSignal<bool, LocalStorage>,
     /// Whether the account is within reach.
@@ -103,6 +105,7 @@ impl AppState {
             epochs: KeyedFields::new(),
             sync_epoch: RwSignal::new_local(0),
             query: RwSignal::new_local(String::new()),
+            search_tab: RwSignal::new_local("all".to_owned()),
             syncing: RwSignal::new_local(false),
             link: RwSignal::new_local(Link::default()),
             linking: RwSignal::new_local(false),

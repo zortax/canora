@@ -33,6 +33,9 @@ pub const ROW_HEIGHT: f32 = 34.0;
 /// How many rows are drawn beyond the ones on the screen.
 const OVERSCAN: usize = 6;
 
+/// How close to the last row a built row has to be for the list to ask for more.
+const NEAR_END: usize = 8;
+
 /// A list of tracks.
 ///
 /// Only the rows on the screen are built. A playlist of ten thousand tracks costs the same as one
@@ -53,6 +56,10 @@ pub fn Tracklist(
     /// Whether to show the number of each track on its album.
     #[prop(default = false)]
     album_numbers: bool,
+    /// Called when a row near the end is built: the reader is nearly there, and a list read in
+    /// pages fetches the next. It may be called more than once for the same end.
+    #[prop(optional)]
+    near_end: Option<UnsyncCallback<()>>,
 ) -> impl IntoView {
     let count = Signal::derive_local(move || tracks.with(|tracks| tracks.len()));
 
@@ -73,6 +80,11 @@ pub fn Tracklist(
                         return ().any();
                     }
                     let all = tracks.get_untracked();
+                    if let Some(near_end) = near_end
+                        && index + NEAR_END >= all.len()
+                    {
+                        near_end.run(());
+                    }
                     view! {
                         TrackRow(
                             index = index,

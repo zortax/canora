@@ -388,6 +388,79 @@
     .card__title { font-size: var(--zui-type-size-sm); font-weight: 500; text-wrap-mode: nowrap; }
     .card__note { font-size: var(--zui-type-size-xs); color: var(--zui-color-muted-foreground); }
 
+    /* -- cards that sit in a page rather than scroll on their own ----------------------------- */
+
+    .cards {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+        grid-auto-rows: min-content;
+        gap: var(--zui-space-md);
+        align-content: start;
+    }
+
+    /* -- a choice of tabs, the chosen one under a pill that slides ---------------------------- */
+
+    /* Each tab is as wide as the others (`PILL_WIDTH` in `src/ui/pills.rs`), so the pill's place
+       is a multiple of that width. */
+    .pills {
+        position: relative;
+        flex: 0 0 auto;
+        padding: 3px;
+        border-radius: var(--zui-radius-md);
+        background-color: var(--zui-color-muted);
+    }
+    .pills__thumb {
+        position: absolute;
+        left: 3px;
+        top: 3px;
+        width: 88px;
+        height: 28px;
+        border-radius: var(--zui-radius-sm);
+        background-color: var(--zui-color-background);
+        box-shadow: var(--zui-shadow-sm);
+        transition: transform var(--zui-motion-duration-normal) var(--zui-motion-ease-standard);
+    }
+    .pills__tab {
+        position: relative;
+        width: 88px;
+        height: 28px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: var(--zui-radius-sm);
+        font-size: var(--zui-type-size-sm);
+        font-weight: 500;
+        color: var(--zui-color-muted-foreground);
+    }
+    .pills__tab:hover, .pills__tab-on { color: var(--zui-color-foreground); }
+
+    /* -- search ------------------------------------------------------------------------------ */
+
+    .search { gap: var(--zui-space-md); }
+    .search__bar { align-items: center; gap: var(--zui-space-sm); padding: 0 var(--zui-space-md); }
+    .search__gap { flex: 1 1 auto; }
+    .search__busy { width: 16px; height: 16px; color: var(--zui-color-muted-foreground); }
+    .search__pane {
+        display: flex;
+        flex-direction: column;
+        gap: var(--zui-space-lg);
+        flex: 1 1 0;
+        min-height: 0;
+        padding: 0 var(--zui-space-md) calc(var(--bar) + var(--bar-gap) * 2);
+    }
+    .search__lead { gap: var(--zui-space-lg); align-items: flex-start; }
+    .search__top { flex: 0 0 auto; width: 220px; gap: var(--zui-space-sm); }
+    .search__top .cards { grid-template-columns: 1fr; }
+    .search__songs { flex: 1 1 0; min-width: 0; gap: var(--zui-space-sm); }
+    /* Four rows tall, so the overview does not scroll inside itself. */
+    .search__songs-list { display: flex; flex-direction: column; height: 136px; }
+    .search__songs-list .list { padding-bottom: 0; }
+    .search__songs-list .list .trk { margin: 0; }
+    .search__heading { align-items: center; min-height: 32px; }
+    .search__row { gap: var(--zui-space-sm); }
+    .search__list { flex: 1 1 0; min-height: 0; }
+    .search__more { justify-content: center; padding: var(--zui-space-md) 0; }
+
     /* -- a list of tracks -------------------------------------------------------------------- */
 
     /* Room under the last row for the bar to float over. Without it the list ends where the
