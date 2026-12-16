@@ -1,8 +1,12 @@
 :root {
         /* The library ships 4px. Three tightens every component at once. */
         --zui-space-base: 3px;
-        /* Round, and tighter than the 10px the library ships. */
-        --zui-radius-base: 8px;
+        /* Every corner is a squircle rather than a quarter circle: it eases into the straight
+           edge, as the system's own icons do. It inherits, so this one line reaches every box
+           with a radius; what has to stay a circle says `round` again. A squircle reads squarer
+           than a circle of the same radius, hence a step more than the 8px it had. */
+        --zgui-corner-shape: squircle;
+        --zui-radius-base: 10px;
         /* Flat: nothing on the page carries elevation. Keep the lift for what floats over it. */
         --zui-shadow-xs: none;
         --zui-shadow-sm: none;
@@ -141,7 +145,7 @@
         width: 20px;
         height: 20px;
         flex: 0 0 auto;
-        border-radius: 3px;
+        border-radius: var(--zui-radius-sm);
         background-color: var(--zui-color-muted);
     }
     /* Saved tracks have no cover, so they carry a mark on the accent instead. */
@@ -346,7 +350,7 @@
         height: var(--hero);
         border-radius: var(--zui-radius-md);
     }
-    .art-round { border-radius: 50%; }
+    .art-round { border-radius: 50%; --zgui-corner-shape: round; }
     /* The saved tracks have no cover, so they carry the same mark the sidebar gives them. */
     .art-hearted {
         display: flex;
@@ -500,7 +504,7 @@
         height: 26px;
         flex: 0 0 auto;
     }
-    .art-row { width: 26px; height: 26px; border-radius: 3px; }
+    .art-row { width: 26px; height: 26px; border-radius: var(--zui-radius-sm); }
     .trk__mark {
         position: absolute;
         top: 0;
@@ -510,7 +514,7 @@
         display: flex;
         align-items: center;
         justify-content: center;
-        border-radius: 3px;
+        border-radius: var(--zui-radius-sm);
     }
     /* Over a cover, the mark only darkens what is under the dot. */
     .trk-on .trk__mark-over { background-color: oklch(0 0 0 / 55%); }
@@ -654,7 +658,7 @@
     }
     .bar__keys { align-items: center; gap: var(--zui-space-xs); flex: 1 1 0; }
     .bar__seek { flex: 1 1 0; }
-    .bar__play { border-radius: 50%; }
+    .bar__play { border-radius: 50%; --zgui-corner-shape: round; }
     /* Shuffle and repeat: muted while off, the primary colour while on. */
     .zui-button.bar__mode { color: var(--zui-color-muted-foreground); }
     .zui-button.bar__mode-on { color: var(--zui-color-primary); }
@@ -769,6 +773,7 @@
         width: 40px;
         height: 40px;
         border-radius: 50%;
+        --zgui-corner-shape: round;
         background-color: var(--zui-color-primary);
         color: var(--zui-color-primary-foreground);
         margin-bottom: var(--zui-space-sm);
@@ -788,3 +793,13 @@
     from { transform: rotate(0deg) }
     to { transform: rotate(360deg) }
 }
+
+/* What the library draws as a circle stays one under the squircle the root asks for. */
+.zui-slider__thumb, .zui-switch__thumb, .zui-avatar__image, .zui-avatar__fallback,
+.zui-spinner, .zui-radio-group__item {
+    --zgui-corner-shape: round;
+}
+
+/* Every scroller's bar floats over its content, thin, and fades when the content rests.
+   `scrollbar-width` does not inherit, so it is written for every element. */
+* { scrollbar-width: thin; }

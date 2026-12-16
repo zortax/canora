@@ -105,6 +105,8 @@ fn main() -> anyhow::Result<()> {
         .with_title("canora")
         .with_size(1100.0, 720.0)
         .with_min_size(720.0, 480.0)
+        // Bars that float over what they scroll, thin, and fade at rest.
+        .with_scrollbars(zgui::Scrollbars::overlay())
         // The strip across the top is the handle. macOS keeps its frame around it; the other
         // desktops hand the whole frame over, and `src/ui/shell.rs` draws what they dropped.
         .with_decorations(zgui::prelude::Decorations::NoTitleBar)
