@@ -19,12 +19,12 @@ use zgui_ui::prelude::*;
 
 use crate::models::{Track, TrackId};
 use crate::player::PlayContext;
+use crate::ui::Erase;
+use crate::ui::art::ArtProps;
 use crate::ui::format;
 use crate::ui::icons::{IconProps, IconSize, art};
 use crate::ui::like::LikeButtonProps;
 use crate::ui::router::Route;
-use crate::ui::Erase;
-use crate::ui::art::ArtProps;
 use crate::ui::state::ui;
 
 /// How tall one row is. The list measures itself by this, so it must match the sheet.
@@ -437,6 +437,13 @@ fn TrackMenu(
                 "Add to playlist"
             }
             MenuSubContent {
+                MenuItem(on_select = UnsyncCallback::new(move |()| {
+                    ui().state.new_playlist.set(Some(Some(which.get_untracked())));
+                })) {
+                    Icon(svg = art::PLUS, size = IconSize::Xs)
+                    "New playlist…"
+                }
+                MenuSeparator() {}
                 {add_to}
             }
         }
@@ -450,9 +457,14 @@ fn TrackMenu(
 /// menu would leave them guessing.
 fn add_track(app: &Rc<crate::ui::state::Ui>, playlist: crate::models::PlaylistId, track: TrackId) {
     let library = app.services.library.clone();
+    let name = playlist_name(app, &playlist);
     zgui::reactive::spawn_detached(async move {
-        if let Err(error) = library.add_to_playlist(&playlist, &track).await {
-            tracing::warn!(%error, %playlist, "cannot add the track");
+        match library.add_to_playlist(&playlist, &track).await {
+            Ok(()) => crate::ui::notify::done(format!("Added to {name}")),
+            Err(error) => {
+                tracing::warn!(%error, %playlist, "cannot add the track");
+                crate::ui::notify::failed(format!("Could not add to {name}"), &error);
+            }
         }
     });
 }
@@ -464,11 +476,23 @@ fn remove_track(
     track: TrackId,
 ) {
     let library = app.services.library.clone();
+    let name = playlist_name(app, &playlist);
     zgui::reactive::spawn_detached(async move {
-        if let Err(error) = library.remove_from_playlist(&playlist, &track).await {
-            tracing::warn!(%error, %playlist, "cannot remove the track");
+        match library.remove_from_playlist(&playlist, &track).await {
+            Ok(()) => crate::ui::notify::done(format!("Removed from {name}")),
+            Err(error) => {
+                tracing::warn!(%error, %playlist, "cannot remove the track");
+                crate::ui::notify::failed(format!("Could not remove from {name}"), &error);
+            }
         }
     });
+}
+
+/// What a playlist is called, for a message about it.
+fn playlist_name(app: &Rc<crate::ui::state::Ui>, id: &crate::models::PlaylistId) -> String {
+    app.state
+        .known_playlist(id)
+        .map_or_else(|| "the playlist".to_owned(), |it| it.name)
 }
 
 /// Opens the station built around `seed`.

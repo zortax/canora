@@ -66,6 +66,9 @@ pub struct AppState {
     pub query: RwSignal<String, LocalStorage>,
     /// Which tab of the results is open. It stays while the words change.
     pub search_tab: RwSignal<String, LocalStorage>,
+    /// Whether the dialog that makes a playlist is open, and the track to put in it once made,
+    /// when a track's menu opened it.
+    pub new_playlist: RwSignal<Option<Option<TrackId>>, LocalStorage>,
     /// Whether the library is being read again.
     pub syncing: RwSignal<bool, LocalStorage>,
     /// Whether the account is within reach.
@@ -106,6 +109,7 @@ impl AppState {
             sync_epoch: RwSignal::new_local(0),
             query: RwSignal::new_local(String::new()),
             search_tab: RwSignal::new_local("all".to_owned()),
+            new_playlist: RwSignal::new_local(None),
             syncing: RwSignal::new_local(false),
             link: RwSignal::new_local(Link::default()),
             linking: RwSignal::new_local(false),
@@ -196,7 +200,6 @@ impl AppState {
     pub fn is_liked_untracked(&self, id: &TrackId) -> bool {
         self.liked.contains_key(id)
     }
-
 
     /// Records whether `id` is saved, here only. Spotify is not told.
     fn put_liked(&self, id: &TrackId, on: bool) {
@@ -312,7 +315,9 @@ impl AppState {
     /// How many times the list under `key` changed, subscribing to it.
     #[must_use]
     pub fn epoch(&self, key: &str) -> u64 {
-        self.epochs.with_value(&key.to_owned(), |it| *it).unwrap_or_default()
+        self.epochs
+            .with_value(&key.to_owned(), |it| *it)
+            .unwrap_or_default()
     }
 
     /// The sidebar's rows: the playlists, in folders where the account puts them.
@@ -371,11 +376,7 @@ impl AppState {
 
         // Anything the arrangement has not caught up with.
         for playlist in playlists {
-            if playlist
-                .id
-                .as_ref()
-                .is_some_and(|id| !placed.contains(id))
-            {
+            if playlist.id.as_ref().is_some_and(|id| !placed.contains(id)) {
                 nodes.push(LibraryNode::Playlist(playlist));
             }
         }
@@ -409,6 +410,14 @@ impl AppState {
         zgui::reactive::spawn_detached(async move {
             if let Err(error) = library.set_saved(&id, on).await {
                 tracing::warn!(%error, %id, "cannot change the saved tracks");
+                crate::ui::notify::failed(
+                    if on {
+                        "Could not save the song"
+                    } else {
+                        "Could not remove the song"
+                    },
+                    &error,
+                );
                 // Spotify said no. Show what Spotify holds.
                 state.put_liked(&id, !on);
                 state.liked_total.update(|total| {

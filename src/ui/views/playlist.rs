@@ -10,9 +10,9 @@ use zgui_ui::prelude::*;
 
 use crate::models::{Playlist, PlaylistId, PlaylistKind};
 use crate::player::PlayContext;
+use crate::ui::Erase;
 use crate::ui::format;
 use crate::ui::icons::{IconProps, IconSize, art};
-use crate::ui::Erase;
 use crate::ui::router::Route;
 use crate::ui::state::ui;
 use crate::ui::track::TracklistProps;
@@ -94,10 +94,9 @@ pub fn PlaylistView(
         format::summary(tracks.len() as u32, length)
     });
 
-    let editable =
-        Signal::derive_local(move || playlist.with(|it| {
-            it.as_ref().map(|it| it.kind.is_editable()).unwrap_or(false)
-        }));
+    let editable = Signal::derive_local(move || {
+        playlist.with(|it| it.as_ref().map(|it| it.kind.is_editable()).unwrap_or(false))
+    });
 
     view! {
         column(class = "view") {
@@ -123,7 +122,7 @@ pub fn PlaylistView(
                 error = list.error,
                 retry = UnsyncCallback::new(move |()| list.retry()),
                 empty_title = "Nothing here yet",
-                empty_text = "This playlist holds no tracks."
+                empty_text = "This playlist holds no songs."
             )
             box(class = "view__list") {
                 Tracklist(tracks = tracks, context = context)
@@ -146,6 +145,7 @@ fn PlaylistMenu(
 ) -> impl IntoView {
     let which = RwSignal::new_local(id);
     let renaming = RwSignal::new_local(false);
+    let confirming = RwSignal::new_local(false);
     let name = RwSignal::new_local(String::new());
 
     let start_rename = move |()| {
@@ -178,6 +178,7 @@ fn PlaylistMenu(
                 }
                 Err(error) => {
                     tracing::warn!(%error, %id, "cannot rename the playlist");
+                    crate::ui::notify::failed("Could not rename the playlist", &error);
                     if let Some(previous) = previous {
                         set_name(state, &id, &previous);
                     }
@@ -201,7 +202,10 @@ fn PlaylistMenu(
                         .update(|playlists| playlists.retain(|it| it.id.as_ref() != Some(&id)));
                     router.go(Route::Liked);
                 }
-                Err(error) => tracing::warn!(%error, %id, "cannot remove the playlist"),
+                Err(error) => {
+                    tracing::warn!(%error, %id, "cannot remove the playlist");
+                    crate::ui::notify::failed("Could not remove the playlist", &error);
+                }
             }
         });
     };
@@ -224,7 +228,7 @@ fn PlaylistMenu(
                 MenuSeparator()
                 MenuItem(
                     destructive = true,
-                    on_select = UnsyncCallback::new(delete)
+                    on_select = UnsyncCallback::new(move |()| confirming.set(true))
                 ) {
                     Icon(svg = art::REMOVE, size = IconSize::Xs)
                     "Delete"
@@ -240,10 +244,39 @@ fn PlaylistMenu(
                 DialogHeader {
                     DialogTitle {"Rename playlist"}
                 }
-                Input(value = field, placeholder = "Playlist name")
+                // Enter saves, as the button does.
+                box(class = "dlg__field", on:key_down = move |ev| {
+                    if ev.key == Key::Named(NamedKey::Enter) {
+                        commit_rename();
+                    }
+                }) {
+                    Input(value = field, placeholder = "Playlist name")
+                }
                 DialogFooter {
                     DialogClose(variant = ButtonVariant::Outline) {"Cancel"}
                     Button(size = ButtonSize::Sm, on:click = move |_| commit_rename()) {"Save"}
+                }
+            }
+        }
+
+        // Deleting asks first: a stray click is not consent, and Spotify keeps no undo here.
+        AlertDialog(open = Binding::controlled(
+            Signal::derive_local(move || confirming.get()),
+            move |open: bool| confirming.set(open)
+        )) {
+            AlertDialogContent {
+                AlertDialogHeader {
+                    AlertDialogTitle {"Delete this playlist?"}
+                    AlertDialogDescription {
+                        "It leaves your library. Spotify keeps no copy you can bring back from here."
+                    }
+                }
+                AlertDialogFooter {
+                    AlertDialogCancel {"Keep it"}
+                    AlertDialogAction(
+                        variant = ButtonVariant::Destructive,
+                        on:click = move |_| delete(())
+                    ) {"Delete"}
                 }
             }
         }

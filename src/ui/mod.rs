@@ -7,6 +7,7 @@ pub mod icons;
 pub mod like;
 pub mod list;
 pub mod motion;
+pub mod notify;
 pub mod pills;
 pub mod player;
 pub mod queue;
@@ -37,8 +38,9 @@ use crate::ui::theme::Variant;
 /// The playback events the interface has not read yet.
 ///
 /// The engine fills this from its own thread. The root takes it once and drains it.
-pub type Events =
-    Rc<std::cell::RefCell<Option<tokio::sync::mpsc::UnboundedReceiver<crate::player::PlaybackEvent>>>>;
+pub type Events = Rc<
+    std::cell::RefCell<Option<tokio::sync::mpsc::UnboundedReceiver<crate::player::PlaybackEvent>>>,
+>;
 
 /// Erases a view.
 ///
@@ -73,9 +75,7 @@ pub fn Root(
         "dark" => ColorScheme::Dark,
         _ => ColorScheme::System,
     });
-    let variant = RwSignal::new_local(
-        Variant::from_name(&settings.variant).unwrap_or_default(),
-    );
+    let variant = RwSignal::new_local(Variant::from_name(&settings.variant).unwrap_or_default());
 
     // Keep the choice for the next run, and everything else the file holds as it was.
     let watching = RenderEffect::new(move |_| {
@@ -146,6 +146,8 @@ pub fn App(
     /// Which set of colours.
     variant: RwSignal<Variant, zgui::reactive::LocalStorage>,
 ) -> impl IntoView {
+    // Under the toaster: keep its queue for messages from work that outlives any component.
+    notify::install(zgui_ui::toast::use_toaster());
     let playback = PlaybackStore::new();
     let state = AppState::new();
     // Every row asks whether it is the one that plays. One selector answers them all, and a new
@@ -178,10 +180,15 @@ pub fn App(
                         crate::player::events::Connection::Lost => {
                             crate::ui::state::Link::Broken("The connection to Spotify went".into())
                         }
-                        crate::player::events::Connection::Restored => {
-                            crate::ui::state::Link::Live
-                        }
+                        crate::player::events::Connection::Restored => crate::ui::state::Link::Live,
                     });
+                }
+                // A track that will not play is skipped. Say so, or the jump looks like a fault.
+                if matches!(event, crate::player::PlaybackEvent::Unavailable { .. }) {
+                    notify::failed(
+                        "A song could not be played",
+                        "Spotify would not play it, so it was skipped.",
+                    );
                 }
                 playback.apply(event);
             }
@@ -192,4 +199,3 @@ pub fn App(
         Shell(scheme = scheme, variant = variant)
     }
 }
-

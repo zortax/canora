@@ -14,7 +14,7 @@ use crate::ui::Erase;
 use crate::ui::art::ArtProps;
 use crate::ui::format;
 use crate::ui::icons::{IconProps, IconSize, art};
-use crate::ui::router::{Router, Route};
+use crate::ui::router::{Route, Router};
 use crate::ui::shell::PLATFORM_FRAME;
 use crate::ui::state::ui;
 
@@ -22,7 +22,11 @@ use crate::ui::state::ui;
 ///
 /// A desktop that draws its own window buttons puts them over the panel's top left corner, so the
 /// panel leaves the corner to them and starts under them.
-const PANEL: &str = if PLATFORM_FRAME { "side side--buttons" } else { "side" };
+const PANEL: &str = if PLATFORM_FRAME {
+    "side side--buttons"
+} else {
+    "side"
+};
 
 /// The name and the mark at the top of the panel.
 ///
@@ -109,7 +113,8 @@ pub fn Sidebar() -> impl IntoView {
 /// Makes a playlist.
 #[component]
 fn NewPlaylist() -> impl IntoView {
-    let open = RwSignal::new_local(false);
+    // Held by the state, so a track's menu can open this dialog too.
+    let open = ui().state.new_playlist;
     let name = RwSignal::new_local(String::new());
 
     let create = move || {
@@ -117,7 +122,8 @@ fn NewPlaylist() -> impl IntoView {
         if wanted.is_empty() {
             return;
         }
-        open.set(false);
+        let track = open.get_untracked().flatten();
+        open.set(None);
         name.set(String::new());
 
         let app = ui();
@@ -126,12 +132,27 @@ fn NewPlaylist() -> impl IntoView {
         zgui::reactive::spawn_detached(async move {
             match library.create_playlist(&wanted).await {
                 Ok(playlist) => {
-                    // Show what was just made.
-                    if let Some(id) = playlist.id {
-                        router.go(Route::Playlist(id));
+                    let Some(id) = playlist.id else { return };
+                    match track {
+                        // Made from a track's menu: put the track in, and stay where the reader is.
+                        Some(track) => match library.add_to_playlist(&id, &track).await {
+                            Ok(()) => crate::ui::notify::done(format!("Added to {wanted}")),
+                            Err(error) => {
+                                tracing::warn!(%error, %id, "cannot add the track");
+                                crate::ui::notify::failed(
+                                    format!("Could not add to {wanted}"),
+                                    &error,
+                                );
+                            }
+                        },
+                        // Show what was just made.
+                        None => router.go(Route::Playlist(id)),
                     }
                 }
-                Err(error) => tracing::warn!(%error, "cannot make the playlist"),
+                Err(error) => {
+                    tracing::warn!(%error, "cannot make the playlist");
+                    crate::ui::notify::failed("Could not make the playlist", &error);
+                }
             }
         });
     };
@@ -146,20 +167,31 @@ fn NewPlaylist() -> impl IntoView {
             class = "side__add",
             tabindex = Focus::Sequential,
             a11y:label = "New playlist",
-            on:click = move |_| open.set(true)
+            on:click = move |_| open.set(Some(None))
         ) {
             Icon(svg = art::PLUS, size = IconSize::Xs)
         }
 
         Dialog(open = Binding::controlled(
-            Signal::derive_local(move || open.get()),
-            move |wanted: bool| open.set(wanted)
+            Signal::derive_local(move || open.get().is_some()),
+            move |wanted: bool| {
+                if !wanted {
+                    open.set(None);
+                }
+            }
         )) {
             DialogContent {
                 DialogHeader {
                     DialogTitle {"New playlist"}
                 }
-                Input(value = field, placeholder = "Playlist name")
+                // Enter makes it, as the button does.
+                box(class = "dlg__field", on:key_down = move |ev| {
+                    if ev.key == Key::Named(NamedKey::Enter) {
+                        create();
+                    }
+                }) {
+                    Input(value = field, placeholder = "Playlist name")
+                }
                 DialogFooter {
                     DialogClose(variant = ButtonVariant::Outline) {"Cancel"}
                     Button(size = ButtonSize::Sm, on:click = move |_| create()) {"Create"}

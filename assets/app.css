@@ -793,3 +793,9 @@
 /* Every scroller's bar floats over its content, thin, and fades when the content rests.
    `scrollbar-width` does not inherit, so it is written for every element. */
 * { scrollbar-width: thin; }
+
+/* Toasts stack above the floating bar rather than over it. Written twice to outrank the
+   library's own corner rule, which has the same weight and may come later. */
+.zui-toast__region.zui-toast__region[data-corner="bottom-right"] {
+    bottom: calc(var(--bar) + var(--bar-gap));
+}

@@ -117,7 +117,7 @@ pub fn AlbumView(
                 error = error,
                 retry = retry,
                 empty_title = "Nothing here",
-                empty_text = "This album holds no tracks."
+                empty_text = "This album holds no songs."
             )
             box(class = "view__list") {
                 Tracklist(tracks = tracks, context = context, album_numbers = true)
