@@ -249,10 +249,6 @@ fn PlaylistMenu(
                     if ev.key == Key::Named(NamedKey::Enter) {
                         commit_rename();
                     }
-                    // Typing stays in the field. Escape and Tab still reach the dialog.
-                    if !matches!(ev.key, Key::Named(NamedKey::Escape | NamedKey::Tab)) {
-                        ev.stop_propagation();
-                    }
                 }) {
                     Input(value = field, placeholder = "Playlist name")
                 }

@@ -58,20 +58,16 @@ pub fn Shell(
     // The search field, for the shortcut that goes to it.
     let search = NodeRef::new();
     // The window has no key hook of its own: a key reaches the shortcuts only by rising from
-    // whatever has focus. So the root itself takes focus once it is built, and a key pressed
-    // before anything was clicked still lands somewhere.
+    // whatever has focus. So whenever nothing holds focus, at the start or after what held it
+    // went away, the root takes it, and a key pressed then still lands somewhere.
     let root = NodeRef::new();
-    let focusing = RenderEffect::new(move |done: Option<bool>| {
-        if done == Some(true) {
-            return true;
-        }
-        let bound = root.get().is_some();
-        if bound {
+    let focused = focused_node();
+    let homing = RenderEffect::new(move |_| {
+        if focused.get().is_none() && root.get().is_some() {
             root.focus();
         }
-        bound
     });
-    on_cleanup_local(move || drop(focusing));
+    on_cleanup_local(move || drop(homing));
 
     view! {
         // The bar floats over the view: the list runs behind it and keeps its last rows
@@ -82,7 +78,7 @@ pub fn Shell(
         // pointer is.
         //
         // The keys work the same way: whatever has focus, a key it does not use itself rises to
-        // here. Text fields keep their keys (see `top__search` and the dialogs' fields).
+        // here. While a text field has focus, every key is the field's.
         stack(
             class = "app",
             node_ref = root,
@@ -95,7 +91,8 @@ pub fn Shell(
                 }
             },
             on:key_down = move |ev| {
-                if shortcut(&ev.key, ev.modifiers, &player, router, search) {
+                let keys = (&ev.key, &ev.key_without_modifiers);
+                if shortcut(keys, ev.modifiers, &player, router, search) {
                     // A focused button would otherwise take Space as a press of its own.
                     ev.prevent_default();
                     ev.stop_propagation();
@@ -105,7 +102,7 @@ pub fn Shell(
             row(class = "app__body") {
                 Sidebar()
                 column(class = "app__main") {
-                    TopBar(scheme = scheme, variant = variant, search = search)
+                    TopBar(scheme = scheme, variant = variant, search = search, home = root)
                     box(class = "app__view") {
                         View()
                     }
@@ -137,6 +134,8 @@ fn TopBar(
     variant: RwSignal<Variant, LocalStorage>,
     /// The search field, for the shortcut that goes to it.
     search: NodeRef,
+    /// What takes focus when the field gives it up.
+    home: NodeRef,
 ) -> impl IntoView {
     let context = ui();
     let router = context.router;
@@ -178,15 +177,16 @@ fn TopBar(
                 box(
                     class = "top__search",
                     // Escape empties the field and leaves the results for where the reader was.
-                    // Every key typed here stays here: a space is a space, not play or pause.
                     on:key_down = move |ev| {
                         if ev.key == Key::Named(NamedKey::Escape) {
                             state.query.set(String::new());
                             if router.current() == Route::Search {
                                 router.back();
                             }
+                            // Out of the field, so the next Space plays rather than types.
+                            home.focus();
+                            ev.stop_propagation();
                         }
-                        ev.stop_propagation();
                     }
                 ) {
                     InputGroup {
@@ -452,26 +452,35 @@ fn View() -> impl IntoView {
 /// - Ctrl+F, or `/`, goes to the search field.
 /// - Alt+Left and Alt+Right go back and forward.
 /// - Ctrl+Left and Ctrl+Right go to the previous and the next track.
+///
+/// `keys` is the key as typed and as it would be with no modifier held: Ctrl+F is read off the
+/// second, and `/` is the first whichever key a layout puts it on, Shift included. While a text
+/// field has focus, no key here is taken.
 fn shortcut(
-    key: &Key,
+    (key, bare): (&Key, &Key),
     held: Modifiers,
     player: &crate::player::PlayerHandle,
     router: crate::ui::router::Router,
     search: NodeRef,
 ) -> bool {
+    if focus_is_text_entry() {
+        return false;
+    }
     // Caps lock and num lock change nothing here.
     let held = held.bits() & Modifiers::ALL.bits();
     let none = held == Modifiers::NONE.bits();
     let control = held == Modifiers::PRIMARY.bits();
     let alt = held == Modifiers::ALT.bits();
-    match key {
-        Key::Named(NamedKey::Space) if none => player.toggle_play(),
-        Key::Named(NamedKey::ArrowLeft) if alt => router.back(),
-        Key::Named(NamedKey::ArrowRight) if alt => router.forward(),
-        Key::Named(NamedKey::ArrowLeft) if control => player.previous(),
-        Key::Named(NamedKey::ArrowRight) if control => player.next(),
-        Key::Character(text) if none && text.as_str() == "/" => search.focus(),
-        Key::Character(text) if control && text.eq_ignore_ascii_case("f") => search.focus(),
+    // What a character key typed, whether or not it took Shift to type it.
+    let typed = held & !Modifiers::SHIFT.bits() == Modifiers::NONE.bits();
+    match (key, bare) {
+        (Key::Named(NamedKey::Space), _) if none => player.toggle_play(),
+        (Key::Named(NamedKey::ArrowLeft), _) if alt => router.back(),
+        (Key::Named(NamedKey::ArrowRight), _) if alt => router.forward(),
+        (Key::Named(NamedKey::ArrowLeft), _) if control => player.previous(),
+        (Key::Named(NamedKey::ArrowRight), _) if control => player.next(),
+        (Key::Character(text), _) if typed && text.as_str() == "/" => search.focus(),
+        (_, Key::Character(text)) if control && text.eq_ignore_ascii_case("f") => search.focus(),
         _ => return false,
     }
     true
