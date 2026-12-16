@@ -64,18 +64,14 @@ pub fn Tracklist(
             label = "Tracks",
             class = "list",
             row = move |index: usize| {
-                // Which track sits here, compared by identifier. Only a different track rebuilds
-                // the row; a page arriving behind it leaves it alone.
-                let here = Memo::new(move |_| {
-                    tracks.with(|tracks| tracks.get(index).map(|track| track.id.clone()))
-                });
+                // Which track sits here, compared in full. A different track rebuilds the row,
+                // and so does the same track with its name or cover filled in later; a page
+                // arriving behind it leaves it alone.
+                let here = Memo::new(move |_| tracks.with(|tracks| tracks.get(index).cloned()));
                 move || {
-                    if here.get().is_none() {
+                    if here.with(Option::is_none) {
                         return ().any();
                     }
-                    // The list itself, and nothing lifted out of it. A row is mounted every
-                    // row-height of travel, and taking the track by value copied its name, its
-                    // artists and its album's covers on every one of them.
                     let all = tracks.get_untracked();
                     view! {
                         TrackRow(
