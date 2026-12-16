@@ -9,6 +9,7 @@ use zgui::{component, view};
 use zgui_ui::prelude::*;
 
 use crate::models::{ImageRef, LibraryNode, Playlist, PlaylistKind};
+use crate::player::PlayContext;
 use crate::ui::Erase;
 use crate::ui::art::ArtProps;
 use crate::ui::format;
@@ -59,6 +60,8 @@ pub fn Sidebar() -> impl IntoView {
     });
 
     let is_liked_route = Signal::derive_local(move || router.current() == Route::Liked);
+    let playback = context.playback;
+    let liked_plays = Signal::derive_local(move || playback.plays_from(&PlayContext::Liked));
 
     let window = use_window();
 
@@ -84,6 +87,7 @@ pub fn Sidebar() -> impl IntoView {
                         Icon(svg = art::HEART, size = IconSize::Xs)
                     }
                     text(class = "side__text") {"Liked Songs"}
+                    {move || playing_mark(liked_plays.get())}
                     text(class = "side__count") {{move || liked_count.get()}}
                 }
             }
@@ -273,7 +277,7 @@ fn folder_rows(
 /// One link, or nothing when the playlist carries no identifier.
 fn playlist_link(router: Router, playlist: &Playlist, nested: bool) -> Option<zgui::view::AnyView> {
     let id = playlist.id.clone()?;
-    let route = Route::Playlist(id);
+    let route = Route::Playlist(id.clone());
     let target = route.clone();
     let budget = if nested {
         format::SIDEBAR - 3
@@ -282,6 +286,9 @@ fn playlist_link(router: Router, playlist: &Playlist, nested: bool) -> Option<zg
     };
     let name = format::truncate(&playlist.name, budget).into_owned();
     let owned = matches!(playlist.kind, PlaylistKind::Owned);
+    let playback = ui().playback;
+    let context = PlayContext::Playlist(id);
+    let plays = Signal::derive_local(move || playback.plays_from(&context));
     let images: Vec<ImageRef> = playlist.images.clone();
 
     Some(
@@ -300,8 +307,22 @@ fn playlist_link(router: Router, playlist: &Playlist, nested: bool) -> Option<zg
                     want = 64
                 )
                 text(class = "side__text") {{name.clone()}}
+                {move || playing_mark(plays.get())}
             }
         }
         .any(),
     )
+}
+
+/// The mark on the row of the list that plays, or nothing.
+fn playing_mark(on: bool) -> zgui::view::AnyView {
+    if !on {
+        return ().any();
+    }
+    view! {
+        box(class = "side__playing") {
+            Icon(svg = art::WAVE, size = IconSize::Xs, label = "Playing")
+        }
+    }
+    .any()
 }

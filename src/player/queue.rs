@@ -111,7 +111,6 @@ impl Queue {
     }
 
     #[must_use]
-    #[allow(dead_code, reason = "the queue panel will name where the tracks came from")]
     pub fn context(&self) -> &PlayContext {
         &self.context
     }

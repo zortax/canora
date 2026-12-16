@@ -19,6 +19,8 @@ pub enum PlaybackEvent {
         index: usize,
         /// How long the play order is.
         queue_len: usize,
+        /// Where the queue came from.
+        context: crate::player::queue::PlayContext,
     },
     /// The track is playing, from this position.
     Playing {

@@ -204,7 +204,7 @@ pub fn TrackRow(
     // carries the same cover, and twelve copies of it say less than 1 to 12.
     let lead = if album_numbers {
         view! {
-            box(class = "trk__mark") {
+            box(class = "trk__mark", class:trk__mark-on = move || playing.get()) {
                 text(class = "trk__num") {{number.clone()}}
                 box(class = "trk__sign") {
                     Icon(svg = sign, size = IconSize::Xs)
@@ -223,7 +223,10 @@ pub fn TrackRow(
             .unwrap_or_default();
         view! {
             Art(images = Signal::stored_local(images), class = "art art-row", want = 64)
-            box(class = "trk__mark trk__mark-over") {
+            box(
+                class = "trk__mark trk__mark-over",
+                class:trk__mark-on = move || playing.get()
+            ) {
                 box(class = "trk__sign") {
                     Icon(svg = sign, size = IconSize::Xs)
                 }

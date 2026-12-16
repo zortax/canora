@@ -476,6 +476,7 @@ mod tests {
             track: Box::new(track()),
             index: 0,
             queue_len: 3,
+            context: crate::player::PlayContext::Adhoc,
         });
         snapshot.apply(&PlaybackEvent::Playing {
             position: Duration::ZERO,
@@ -527,6 +528,7 @@ mod tests {
             track: Box::new(track()),
             index: 0,
             queue_len: 3,
+            context: crate::player::PlayContext::Adhoc,
         });
 
         assert!(told);

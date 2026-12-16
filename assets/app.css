@@ -139,6 +139,13 @@
        stops a long name from wrapping into the row below it. */
     .side__text { flex: 1 1 auto; min-width: 0; text-wrap-mode: nowrap; }
     .side__count { font-size: var(--zui-type-size-xs); color: var(--zui-color-muted-foreground); }
+    /* The list that plays carries a small wave at the row's end. */
+    .side__playing {
+        display: flex;
+        align-items: center;
+        flex: 0 0 auto;
+        color: var(--zui-color-primary);
+    }
     /* A cover says which playlist a row is faster than its name does, and a picture costs the
        rasteriser nothing: it is a texture rather than a drawing. */
     .side__art {
@@ -515,10 +522,13 @@
         align-items: center;
         justify-content: center;
         border-radius: var(--zui-radius-sm);
+        /* Above the cover, which is drawn as an image of its own. */
+        z-index: 1;
     }
-    /* Over a cover, the mark only darkens what is under the dot. */
-    .trk-on .trk__mark-over { background-color: oklch(0 0 0 / 55%); }
-    .trk-on .trk__mark-over .trk__sign { color: oklch(0.99 0 0); }
+    /* Over a cover, the playing mark is a tile of the primary colour with the sign on it. It is
+       opaque on purpose: a translucent wash over the cover is not drawn. */
+    .trk__mark-over.trk__mark-on { background-color: var(--zui-color-primary); }
+    .trk__mark-over.trk__mark-on .trk__sign { color: var(--zui-color-primary-foreground); }
     .trk__num { font-size: var(--zui-type-size-xs); }
     /* Only the track that plays carries this, so the list plans one extra drawing rather than
        one per row. */
@@ -528,8 +538,9 @@
         justify-content: center;
         color: var(--zui-color-primary);
     }
-    .trk-on .trk__sign { display: flex; }
-    .trk-on .trk__num { display: none; }
+    /* The mark carries the playing class itself, so its rules match on the element they paint. */
+    .trk__mark-on .trk__sign { display: flex; }
+    .trk__mark-on .trk__num { display: none; }
     .trk-on .trk__title { color: var(--zui-color-primary); }
 
     /* The two lines sit level with the cover: equal air above the title and below the artist. */

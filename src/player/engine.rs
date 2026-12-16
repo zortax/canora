@@ -533,6 +533,7 @@ impl<F: FnMut(PlaybackEvent)> Engine<F> {
                 track: Box::new(track.clone()),
                 index,
                 queue_len,
+                context: self.queue.context().clone(),
             });
             // This request holds until the connection comes back.
             self.held = Some(play);
@@ -553,6 +554,7 @@ impl<F: FnMut(PlaybackEvent)> Engine<F> {
             track: Box::new(track.clone()),
             index,
             queue_len,
+            context: self.queue.context().clone(),
         });
         if from > Duration::ZERO {
             // `TrackStarted` puts the bar at the start. Report the true position.

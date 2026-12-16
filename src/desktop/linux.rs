@@ -486,6 +486,7 @@ mod tests {
             track: Box::new(track()),
             index: 0,
             queue_len: 3,
+            context: crate::player::PlayContext::Adhoc,
         });
 
         assert!(
@@ -503,6 +504,7 @@ mod tests {
             track: Box::new(track()),
             index: 0,
             queue_len: 1,
+            context: crate::player::PlayContext::Adhoc,
         });
         let metadata = snapshot.metadata();
 

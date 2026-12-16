@@ -48,9 +48,18 @@ pub fn Header(
     let app = ui();
     let playback = app.playback;
 
+    // Whether the player plays this list: then the button holds and resumes it rather than
+    // starting it over, and the place in it shows.
+    let ours = Signal::derive_local(move || playback.plays_from(&context.get()));
+    let running = Signal::derive_local(move || ours.get() && playback.status.get().is_playing());
+
     let play = {
         let app = app.clone();
         move || {
+            if ours.get_untracked() {
+                app.services.player.toggle_play();
+                return;
+            }
             let tracks = tracks.get();
             if tracks.is_empty() {
                 return;
@@ -110,8 +119,13 @@ pub fn Header(
                         disabled = empty,
                         on:click = move |_| play()
                     ) {
-                        Icon(svg = art::PLAY, size = IconSize::Sm)
-                        "Play"
+                        Icon(
+                            svg = Signal::derive_local(move || {
+                                if running.get() { art::PAUSE } else { art::PLAY }
+                            }),
+                            size = IconSize::Sm
+                        )
+                        text {{move || if running.get() { "Pause" } else { "Play" }}}
                     }
                     Button(
                         variant = ButtonVariant::Ghost,
@@ -126,12 +140,17 @@ pub fn Header(
                         .unwrap_or_else(|| ().any())}
                     box(class = "hdr__spacer")
                     text(class = "hdr__now") {{
-                        move || playback
-                            .playing
-                            .with(|p| p.as_ref().map(|it| {
-                                format!("{} of {}", it.index + 1, it.queue_len)
-                            }))
-                            .unwrap_or_default()
+                        move || {
+                            if !ours.get() {
+                                return String::new();
+                            }
+                            playback
+                                .playing
+                                .with(|p| p.as_ref().map(|it| {
+                                    format!("{} of {}", it.index + 1, it.queue_len)
+                                }))
+                                .unwrap_or_default()
+                        }
                     }}
                 }
             }

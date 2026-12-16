@@ -47,6 +47,8 @@ pub struct Playing {
     pub index: usize,
     /// How long the play order is.
     pub queue_len: usize,
+    /// Where the queue came from.
+    pub context: crate::player::queue::PlayContext,
 }
 
 /// What the interface reads about playback.
@@ -120,6 +122,16 @@ impl PlaybackStore {
             .unwrap_or(Duration::ZERO)
     }
 
+    /// Whether the queue came from `context`. A queue of no particular origin, such as songs
+    /// from a search, belongs to no view.
+    #[must_use]
+    pub fn plays_from(&self, context: &crate::player::queue::PlayContext) -> bool {
+        *context != crate::player::queue::PlayContext::Adhoc
+            && self
+                .playing
+                .with(|playing| playing.as_ref().is_some_and(|it| it.context == *context))
+    }
+
     /// Which track is playing.
     #[must_use]
     pub fn current_id(&self) -> Option<TrackId> {
@@ -136,11 +148,13 @@ impl PlaybackStore {
                 track,
                 index,
                 queue_len,
+                context,
             } => {
                 self.playing.set(Some(Playing {
                     track: *track,
                     index,
                     queue_len,
+                    context,
                 }));
                 self.anchor.set((Duration::ZERO, Instant::now()));
             }
