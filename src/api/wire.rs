@@ -12,6 +12,16 @@ use crate::models::{
     UserProfile,
 };
 
+/// Reads a list that Spotify may send as `null`, as a playlist with no cover does, as empty.
+/// `#[serde(default)]` alone covers only a field that is missing.
+fn null_as_empty<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Ok(Option::<Vec<T>>::deserialize(deserializer)?.unwrap_or_default())
+}
+
 /// One page of anything.
 #[derive(Debug, Deserialize)]
 pub struct Paged<T> {
@@ -90,7 +100,7 @@ impl SimpleArtist {
 pub struct SimpleAlbum {
     pub id: Option<String>,
     pub name: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_empty")]
     pub images: Vec<Image>,
     pub release_date: Option<String>,
     #[serde(default)]
@@ -143,7 +153,7 @@ impl SimpleAlbum {
 pub struct FullArtist {
     pub id: Option<String>,
     pub name: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_empty")]
     pub images: Vec<Image>,
     #[serde(default)]
     pub genres: Vec<String>,
@@ -225,7 +235,7 @@ pub struct SimplePlaylist {
     pub name: String,
     #[serde(default)]
     pub description: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_empty")]
     pub images: Vec<Image>,
     pub owner: Option<Owner>,
     /// How many tracks it holds. The Web API renamed this `items` in 2026; both are read.
@@ -287,7 +297,7 @@ impl SimplePlaylist {
 pub struct PrivateUser {
     pub id: String,
     pub display_name: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_empty")]
     pub images: Vec<Image>,
     pub product: Option<String>,
 }
@@ -323,7 +333,7 @@ pub struct SearchReply {
 pub struct FullAlbum {
     pub id: Option<String>,
     pub name: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_empty")]
     pub images: Vec<Image>,
     pub release_date: Option<String>,
     #[serde(default)]
@@ -373,5 +383,18 @@ impl FullAlbum {
             .unwrap_or_default();
 
         Some((album, tracks))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A playlist made a moment ago has no cover, and Spotify says so with `null`.
+    #[test]
+    fn a_playlist_without_a_cover_reads() {
+        let text = r#"{"id":"x","name":"New","images":null,"owner":null,"items":{"total":0}}"#;
+        let playlist: SimplePlaylist = serde_json::from_str(text).unwrap();
+        assert!(playlist.images.is_empty());
     }
 }
