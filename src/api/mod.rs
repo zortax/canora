@@ -501,9 +501,27 @@ impl ApiClient {
 
     // -- browse ------------------------------------------------------------------------------
 
-    /// What matches `query`.
+    /// The first page of every kind that matches `query`.
     pub async fn search(&self, query: &str) -> Result<SearchResults, ApiError> {
+        self.search_page(query, None, 0).await
+    }
+
+    /// One page of what matches `query`: of every kind, or of `kind` alone, from `offset`.
+    ///
+    /// Spotify answers at most ten of each kind a page, however many are asked for.
+    pub async fn search_page(
+        &self,
+        query: &str,
+        kind: Option<crate::models::SearchKind>,
+        offset: u32,
+    ) -> Result<SearchResults, ApiError> {
+        use crate::models::SearchKind;
+
         let me = self.me().await?.id.clone();
+        let types = kind.map_or_else(
+            || "track,artist,album,playlist".to_owned(),
+            |kind| kind.as_type().to_owned(),
+        );
         let reply: wire::SearchReply = self
             .http
             .request(
@@ -511,12 +529,32 @@ impl ApiClient {
                 "/search",
                 &[
                     ("q", query.to_owned()),
-                    ("type", "track,artist,album,playlist".to_owned()),
+                    ("type", types),
                     ("limit", SEARCH_LIMIT.to_string()),
+                    ("offset", offset.to_string()),
                 ],
                 NO_BODY,
             )
             .await?;
+
+        let mut more = Vec::new();
+        let mut note = |kind: SearchKind, next: &Option<String>| {
+            if next.is_some() {
+                more.push(kind);
+            }
+        };
+        if let Some(page) = &reply.tracks {
+            note(SearchKind::Tracks, &page.next);
+        }
+        if let Some(page) = &reply.artists {
+            note(SearchKind::Artists, &page.next);
+        }
+        if let Some(page) = &reply.albums {
+            note(SearchKind::Albums, &page.next);
+        }
+        if let Some(page) = &reply.playlists {
+            note(SearchKind::Playlists, &page.next);
+        }
 
         Ok(SearchResults {
             tracks: reply
@@ -535,6 +573,7 @@ impl ApiClient {
                 .playlists
                 .map(|it| it.map_into(|p| p.into_playlist(me.as_str())).items)
                 .unwrap_or_default(),
+            more,
         })
     }
 

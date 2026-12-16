@@ -297,6 +297,28 @@ pub struct UserProfile {
     pub product: String,
 }
 
+/// One kind of thing a search finds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SearchKind {
+    Tracks,
+    Artists,
+    Albums,
+    Playlists,
+}
+
+impl SearchKind {
+    /// What the Web API calls it in `type`.
+    #[must_use]
+    pub fn as_type(self) -> &'static str {
+        match self {
+            Self::Tracks => "track",
+            Self::Artists => "artist",
+            Self::Albums => "album",
+            Self::Playlists => "playlist",
+        }
+    }
+}
+
 /// What a search returned.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SearchResults {
@@ -308,9 +330,49 @@ pub struct SearchResults {
     pub albums: Vec<Album>,
     /// Playlists that matched.
     pub playlists: Vec<Playlist>,
+    /// The kinds Spotify has more of, past what is here.
+    pub more: Vec<SearchKind>,
 }
 
 impl SearchResults {
+    /// How many of `kind` are here.
+    #[must_use]
+    pub fn count(&self, kind: SearchKind) -> usize {
+        match kind {
+            SearchKind::Tracks => self.tracks.len(),
+            SearchKind::Artists => self.artists.len(),
+            SearchKind::Albums => self.albums.len(),
+            SearchKind::Playlists => self.playlists.len(),
+        }
+    }
+
+    /// Whether Spotify has more of `kind`.
+    #[must_use]
+    pub fn has_more(&self, kind: SearchKind) -> bool {
+        self.more.contains(&kind)
+    }
+
+    /// Adds the next page of `kind`, leaving out what is here already.
+    pub fn extend(&mut self, kind: SearchKind, page: Self) {
+        fn add<T: Clone, K: PartialEq>(to: &mut Vec<T>, from: Vec<T>, key: impl Fn(&T) -> K) {
+            for item in from {
+                if !to.iter().any(|it| key(it) == key(&item)) {
+                    to.push(item);
+                }
+            }
+        }
+        match kind {
+            SearchKind::Tracks => add(&mut self.tracks, page.tracks, |it| it.id.clone()),
+            SearchKind::Artists => add(&mut self.artists, page.artists, |it| it.id.clone()),
+            SearchKind::Albums => add(&mut self.albums, page.albums, |it| it.id.clone()),
+            SearchKind::Playlists => add(&mut self.playlists, page.playlists, |it| it.id.clone()),
+        }
+        self.more.retain(|it| *it != kind);
+        if page.more.contains(&kind) {
+            self.more.push(kind);
+        }
+    }
+
     /// Whether nothing matched.
     #[must_use]
     pub fn is_empty(&self) -> bool {

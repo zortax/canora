@@ -20,6 +20,10 @@ pub struct Paged<T> {
     pub total: u32,
     #[serde(default)]
     pub offset: u32,
+    /// The address of the next page, absent on the last. Search totals drift between pages, so
+    /// this is the only reliable sign that more is there.
+    #[serde(default)]
+    pub next: Option<String>,
 }
 
 impl<T> Paged<T> {
