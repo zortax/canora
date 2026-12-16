@@ -39,6 +39,10 @@ pub struct Snapshot {
     pub has_next: bool,
 }
 
+/// How far the position has to jump from where it was running to for the desktop to hear of a
+/// seek.
+const SEEK_JUMP: Duration = Duration::from_millis(1500);
+
 impl Snapshot {
     /// Writes one event, and says which properties it changed.
     ///
@@ -228,9 +232,7 @@ impl PlayerInterface for Media {
     }
 
     async fn stop(&self) -> fdo::Result<()> {
-        if self.read().status.is_playing() {
-            self.player.toggle_play();
-        }
+        self.player.stop();
         Ok(())
     }
 
@@ -382,8 +384,31 @@ pub fn relay(
             };
             tracing::info!("MPRIS is up");
 
+            // Where the track was last reported, and when, to tell a seek from the track running
+            // on: the engine reports the position twice a second either way.
+            let mut last = (Duration::ZERO, std::time::Instant::now());
             while let Some(event) = rx.recv().await {
-                let seeked = matches!(event, PlaybackEvent::Moved { .. });
+                let seeked = match &event {
+                    PlaybackEvent::Moved { position } => {
+                        let playing = snapshot
+                            .lock()
+                            .map(|held| held.status.is_playing())
+                            .unwrap_or(false);
+                        let expected = if playing { last.0 + last.1.elapsed() } else { last.0 };
+                        let jump = position.abs_diff(expected);
+                        last = (*position, std::time::Instant::now());
+                        jump > SEEK_JUMP
+                    }
+                    PlaybackEvent::Playing { position } | PlaybackEvent::Paused { position } => {
+                        last = (*position, std::time::Instant::now());
+                        false
+                    }
+                    PlaybackEvent::TrackStarted { .. } => {
+                        last = (Duration::ZERO, std::time::Instant::now());
+                        false
+                    }
+                    _ => false,
+                };
                 let changed = match snapshot.lock() {
                     Ok(mut held) => held.apply(&event),
                     Err(_) => Vec::new(),
