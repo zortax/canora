@@ -4,9 +4,13 @@
         /* Every corner is a squircle rather than a quarter circle: it eases into the straight
            edge, as the system's own icons do. It inherits, so this one line reaches every box
            with a radius; what has to stay a circle says `round` again. A squircle reads squarer
-           than a circle of the same radius, hence a step more than the 8px it had. */
+           than a circle of the same radius, hence well past the 8px it had. Controls, hovers,
+           tabs and the bar read the library's steps from this. */
         --zgui-corner-shape: squircle;
-        --zui-radius-base: 10px;
+        --zui-radius-base: 13px;
+        /* Covers keep a tighter corner of their own: a picture rounds less than a control. */
+        --art-radius: 6px;
+        --art-radius-lg: 8px;
         /* Flat: nothing on the page carries elevation. Keep the lift for what floats over it. */
         --zui-shadow-xs: none;
         --zui-shadow-sm: none;
@@ -143,7 +147,7 @@
         width: 20px;
         height: 20px;
         flex: 0 0 auto;
-        border-radius: var(--zui-radius-sm);
+        border-radius: var(--art-radius);
         background-color: var(--zui-color-muted);
     }
     /* Saved tracks have no cover, so they carry a mark on the accent instead. */
@@ -184,11 +188,14 @@
         flex: 0 0 auto;
         min-width: 0;
     }
-    .top__nav { align-items: center; gap: var(--zui-space-xs); }
+    /* A set width that gives way in a narrow window. The layout reads a row's width from its
+       children's widths and not their flex bases, so the field could not shrink inside a row
+       sized by them: the row is given its width here instead, and the field shares it out. */
+    .top__nav { align-items: center; gap: var(--zui-space-xs); flex: 0 1 352px; min-width: 0; }
     .top__gap { flex: 1 1 auto; height: 100%; }
     .top__end { align-items: center; gap: 2px; }
     /* The field gives way first in a narrow window, so the strip never outgrows the page. */
-    .top__search { flex: 0 1 200px; min-width: 96px; margin-left: var(--zui-space-sm); }
+    .top__search { flex: 0 1 280px; min-width: 96px; margin-left: var(--zui-space-sm); }
     /* A short field holds its text in the middle by leading rather than by padding: every piece
        of the strip is one line tall, and that line is the whole height of the strip. The default
        field pads four pixels above and below a line already taller than what is left. */
@@ -304,7 +311,21 @@
     .hdr__spacer { flex: 1 1 auto; }
     .hdr__now { font-size: var(--zui-type-size-xs); color: var(--zui-color-muted-foreground); }
 
-    .sect { gap: var(--zui-space-sm); padding: 0 var(--zui-space-md); flex: 1 1 0; min-height: 0; }
+    .sect { gap: var(--zui-space-sm); padding: 0 var(--zui-space-md); flex: 0 0 auto; }
+    /* A page that scrolls whole, header and all. It spans the view edge to edge, so its bar runs
+       down the window's edge, and it ends clear of the floating player. */
+    .page {
+        flex: 1 1 0;
+        min-height: 0;
+        overflow-y: auto;
+        /* Down only. Scrolling both ways would leave its width open, and the grid of covers
+           would size its columns for that instead of for the view. */
+        overflow-x: hidden;
+        display: flex;
+        flex-direction: column;
+        gap: var(--zui-space-sm);
+        padding-bottom: calc(var(--bar) + var(--bar-gap));
+    }
     .sect__label {
         font-size: var(--zui-type-size-md);
         font-weight: 600;
@@ -323,7 +344,7 @@
     .art {
         flex: 0 0 auto;
         overflow: hidden;
-        border-radius: var(--zui-radius-sm);
+        border-radius: var(--art-radius);
         background-color: var(--zui-color-muted);
     }
     .art__image { width: 100%; height: 100%; }
@@ -342,7 +363,7 @@
     .art-hero {
         width: var(--hero);
         height: var(--hero);
-        border-radius: var(--zui-radius-md);
+        border-radius: var(--art-radius-lg);
     }
     .art-round { border-radius: 50%; --zgui-corner-shape: round; }
     /* The saved tracks have no cover, so they carry the same mark the sidebar gives them. */
@@ -356,8 +377,7 @@
 
     /* -- a grid of covers -------------------------------------------------------------------- */
 
-    /* A `scroll` rather than a `box`: only a scroll element scrolls, and a plain box with
-       `overflow-y: auto` cut its last rows off instead. */
+    /* The grid grows with its cards and the page around it scrolls. */
     .grid {
         display: grid;
         grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
@@ -367,11 +387,9 @@
         grid-auto-rows: min-content;
         gap: var(--zui-space-md);
         padding: var(--zui-space-sm) 0 var(--zui-space-lg);
-        overflow-y: auto;
         align-content: start;
-        /* A grid in a column needs a share of the height, or it settles at nothing. */
-        flex: 1 1 0;
-        min-height: 0;
+        /* As tall as its cards: the page scrolls, not the grid. */
+        flex: 0 0 auto;
     }
     .card {
         display: flex;
@@ -400,33 +418,35 @@
 
     /* Each tab is as wide as the others (`PILL_WIDTH` in `src/ui/pills.rs`), so the pill's place
        is a multiple of that width. */
+    /* An outline on the page's own colour, with only the chosen tab filled: the fill moves, the
+       frame stays. The thumb sits inside the frame's hairline and padding. */
     .pills {
         position: relative;
         flex: 0 0 auto;
-        padding: 3px;
+        padding: 2px;
+        border: 1px solid var(--zui-color-border);
         border-radius: var(--zui-radius-md);
-        background-color: var(--zui-color-muted);
+        background-color: var(--zui-color-background);
     }
     .pills__thumb {
         position: absolute;
-        left: 3px;
-        top: 3px;
-        width: 88px;
-        height: 28px;
+        left: 2px;
+        top: 2px;
+        width: 76px;
+        height: 24px;
         border-radius: var(--zui-radius-sm);
-        background-color: var(--zui-color-background);
-        box-shadow: var(--zui-shadow-sm);
+        background-color: var(--zui-color-accent);
         transition: transform var(--zui-motion-duration-normal) var(--zui-motion-ease-standard);
     }
     .pills__tab {
         position: relative;
-        width: 88px;
-        height: 28px;
+        width: 76px;
+        height: 24px;
         display: flex;
         align-items: center;
         justify-content: center;
         border-radius: var(--zui-radius-sm);
-        font-size: var(--zui-type-size-sm);
+        font-size: 13px;
         font-weight: 500;
         color: var(--zui-color-muted-foreground);
     }
@@ -471,7 +491,6 @@
         padding-bottom: calc(var(--bar) + var(--bar-gap));
     }
     .list .trk { margin: 0 var(--zui-space-md); }
-    .grid { padding-bottom: calc(var(--bar) + var(--bar-gap)); }
 
     /* The last column is a fixed width, so every duration lines up. The actions sit in a
        column of their own rather than between the title and the time, which is what used to
@@ -499,7 +518,7 @@
         height: 26px;
         flex: 0 0 auto;
     }
-    .art-row { width: 26px; height: 26px; border-radius: var(--zui-radius-sm); }
+    .art-row { width: 26px; height: 26px; border-radius: var(--art-radius); }
     .trk__mark {
         position: absolute;
         top: 0;
@@ -509,7 +528,7 @@
         display: flex;
         align-items: center;
         justify-content: center;
-        border-radius: var(--zui-radius-sm);
+        border-radius: var(--art-radius);
         /* Above the cover, which is drawn as an image of its own. */
         z-index: 1;
     }

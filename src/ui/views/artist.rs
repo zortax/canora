@@ -131,103 +131,107 @@ pub fn ArtistView(
 
     view! {
         column(class = "view") {
-            Header(
-                kind = "Artist",
-                title = title,
-                summary = summary,
-                images = images,
-                tracks = top,
-                context = Signal::stored_local(PlayContext::Adhoc),
-                round = true
-            ) {
-                {move || {
-                    let radio = radio.clone();
-                    if has_top.get() {
-                        view! {
-                            Button(
-                                variant = ButtonVariant::Ghost,
-                                size = ButtonSize::IconSm,
-                                on:click = move |_| radio()
-                            ) {
-                                Icon(svg = art::RADIO, size = IconSize::Sm, label = "Song radio")
+            // One scroll for the whole page, header included: a short window reaches the
+            // releases by scrolling rather than losing them below the edge.
+            scroll(class = "page") {
+                Header(
+                    kind = "Artist",
+                    title = title,
+                    summary = summary,
+                    images = images,
+                    tracks = top,
+                    context = Signal::stored_local(PlayContext::Adhoc),
+                    round = true
+                ) {
+                    {move || {
+                        let radio = radio.clone();
+                        if has_top.get() {
+                            view! {
+                                Button(
+                                    variant = ButtonVariant::Ghost,
+                                    size = ButtonSize::IconSm,
+                                    on:click = move |_| radio()
+                                ) {
+                                    Icon(svg = art::RADIO, size = IconSize::Sm, label = "Song radio")
+                                }
                             }
+                            .any()
+                        } else {
+                            ().any()
                         }
-                        .any()
-                    } else {
-                        ().any()
+                    }}
+                }
+
+                {move || {
+                    if !arrived.get() {
+                        // In the same place a list puts its own: under the header, not in the middle.
+                        return match error.get() {
+                            Some(why) => view! {
+                                box(class = "view__wait") {
+                                Empty {
+                                    EmptyTitle {"This did not load"}
+                                    EmptyDescription {{why}}
+                                    Button(
+                                        variant = ButtonVariant::Outline,
+                                        size = ButtonSize::Sm,
+                                        on:click = move |_| {
+                                            error.set(None);
+                                            attempt.update(|it| *it += 1);
+                                        }
+                                    ) {"Try again"}
+                                }
+                                }
+                            }
+                            .any(),
+                            None => view! { Waiting() }.any(),
+                        };
                     }
+                    view! {
+                        column(class = "sect") {
+                            {move || {
+                                if has_top.get() {
+                                    view! {
+                                        row(class = "sect__head") {
+                                            text(class = "sect__label") {"Popular"}
+                                            box(class = "hdr__spacer") {}
+                                            {move || {
+                                                if !more_than_shown.get() {
+                                                    return ().any();
+                                                }
+                                                view! {
+                                                    Button(
+                                                        variant = ButtonVariant::Ghost,
+                                                        size = ButtonSize::Sm,
+                                                        on:click = move |_| expanded.update(|it| *it = !*it)
+                                                    ) {
+                                                        text {{move || {
+                                                            if expanded.get() { "Show less" } else { "Show more" }
+                                                        }}}
+                                                    }
+                                                }
+                                                .any()
+                                            }}
+                                        }
+                                        box(class = "sect__top", style:height = top_height) {
+                                            Tracklist(
+                                                tracks = shown,
+                                                context = Signal::stored_local(PlayContext::Adhoc)
+                                            )
+                                        }
+                                    }
+                                    .any()
+                                } else {
+                                    ().any()
+                                }
+                            }}
+
+                            text(class = "sect__label") {"Releases"}
+                            AlbumGrid(albums = albums)
+                        }
+                    }
+                    .any()
                 }}
             }
-
-            {move || {
-                if !arrived.get() {
-                    // In the same place a list puts its own: under the header, not in the middle.
-                    return match error.get() {
-                        Some(why) => view! {
-                            box(class = "view__wait") {
-                            Empty {
-                                EmptyTitle {"This did not load"}
-                                EmptyDescription {{why}}
-                                Button(
-                                    variant = ButtonVariant::Outline,
-                                    size = ButtonSize::Sm,
-                                    on:click = move |_| {
-                                        error.set(None);
-                                        attempt.update(|it| *it += 1);
-                                    }
-                                ) {"Try again"}
-                            }
-                            }
-                        }
-                        .any(),
-                        None => view! { Waiting() }.any(),
-                    };
-                }
-                view! {
-                    column(class = "sect") {
-                        {move || {
-                            if has_top.get() {
-                                view! {
-                                    row(class = "sect__head") {
-                                        text(class = "sect__label") {"Popular"}
-                                        box(class = "hdr__spacer") {}
-                                        {move || {
-                                            if !more_than_shown.get() {
-                                                return ().any();
-                                            }
-                                            view! {
-                                                Button(
-                                                    variant = ButtonVariant::Ghost,
-                                                    size = ButtonSize::Sm,
-                                                    on:click = move |_| expanded.update(|it| *it = !*it)
-                                                ) {
-                                                    text {{move || {
-                                                        if expanded.get() { "Show less" } else { "Show more" }
-                                                    }}}
-                                                }
-                                            }
-                                            .any()
-                                        }}
-                                    }
-                                    box(class = "sect__top", style:height = top_height) {
-                                        Tracklist(
-                                            tracks = shown,
-                                            context = Signal::stored_local(PlayContext::Adhoc)
-                                        )
-                                    }
-                                }
-                                .any()
-                            } else {
-                                ().any()
-                            }
-                        }}
-
-                        text(class = "sect__label") {"Releases"}
-                        AlbumGrid(albums = albums)
-                    }
-                }
-                .any()
-            }}
         }
     }
 }
@@ -245,7 +249,7 @@ pub fn AlbumGrid(
     let router = ui().router;
 
     view! {
-        scroll(class = "grid") {
+        box(class = "grid") {
             {move || {
                 albums
                     .get()
