@@ -74,6 +74,7 @@ impl Radio {
     /// The reply lists the station's tracks in play order. Read that list. Walk the whole document
     /// only if the shape is not the one this expects.
     async fn station_ids(&self, seed: &TrackId) -> Result<Vec<TrackId>, ApiError> {
+        tracing::debug!(endpoint = "station", seed = %seed.0, "session request");
         let bytes = self
             .session
             .get()

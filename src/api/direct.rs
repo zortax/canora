@@ -56,6 +56,7 @@ pub struct Listing {
 /// Returns nothing when the session cannot answer. The caller then shows the flat list, which is
 /// what the Web API gives and is never wrong, only unsorted.
 pub async fn tree(session: &Session) -> Vec<Entry> {
+    tracing::debug!(endpoint = "rootlist", "session request");
     let bytes = match session.spclient().get_rootlist(0, Some(PAGE)).await {
         Ok(bytes) => bytes,
         Err(error) => {
@@ -78,6 +79,7 @@ pub async fn tree(session: &Session) -> Vec<Entry> {
 /// them, and the session answers in full.
 pub async fn listing(session: &Session, id: &PlaylistId) -> Option<Listing> {
     let spotify_id = librespot_core::SpotifyId::from_base62(&id.0).ok()?;
+    tracing::debug!(endpoint = "playlist", playlist = %id.0, "session request");
     let bytes = match session.spclient().get_playlist(&spotify_id).await {
         Ok(bytes) => bytes,
         Err(error) => {
