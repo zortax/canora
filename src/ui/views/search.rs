@@ -39,6 +39,38 @@ const SONGS_SHOWN: usize = 4;
 /// How many cards of each kind the overview shows.
 const CARDS_SHOWN: usize = 6;
 
+/// The window width from which the tabs stand in the top strip, beside the field, rather than
+/// at the head of the results. Below it the strip has no room for them.
+pub const TABS_UP_TOP: f32 = 1240.0;
+
+/// Whether the window is wide enough for the tabs to stand in the top strip.
+pub fn tabs_up_top() -> Signal<bool, LocalStorage> {
+    let size = use_window().size();
+    Signal::derive_local(move || size.get().width.0 >= TABS_UP_TOP)
+}
+
+/// The tabs that choose a kind of result, with the mark that shows a search is out. The same
+/// one stands in the top strip or at the head of the results; both read and write the state.
+#[component]
+pub fn SearchTabs() -> impl IntoView {
+    let state = ui().state;
+    view! {
+        row(class = "search-tabs") {
+            Pills(value = state.search_tab, items = TABS.to_vec())
+            // The mark's place is kept while it is away, so the tabs never move.
+            box(class = "search-tabs__busy") {
+                {move || {
+                    if state.search_busy.get() {
+                        view! { Spinner(class = "search__busy") }.any()
+                    } else {
+                        ().any()
+                    }
+                }}
+            }
+        }
+    }
+}
+
 /// The tabs: their keys, and what they say.
 const TABS: [(&str, &str); 5] = [
     ("all", "All"),
@@ -200,21 +232,28 @@ pub fn SearchView() -> impl IntoView {
             _ => Shape::Found,
         }
     });
-    let busy = Signal::derive_local(move || phase.get() == Phase::Searching);
+    // Shared, so the mark shows beside the tabs in the top strip as well.
+    let busy = RenderEffect::new(move |_| state.search_busy.set(phase.get() == Phase::Searching));
+    on_cleanup_local(move || {
+        drop(busy);
+        state.search_busy.set(false);
+    });
+    let up_top = tabs_up_top();
 
     view! {
-        column(class = "view view-pad search") {
-            row(class = "search__bar") {
-                Pills(value = tab, items = TABS.to_vec())
-                box(class = "search__gap") {}
-                {move || {
-                    if busy.get() {
-                        view! { Spinner(class = "search__busy") }.any()
-                    } else {
-                        ().any()
+        column(class = "view search") {
+            {move || {
+                if up_top.get() {
+                    ().any()
+                } else {
+                    view! {
+                        row(class = "search__bar") {
+                            SearchTabs()
+                        }
                     }
-                }}
-            }
+                    .any()
+                }
+            }}
             {move || body(shape.get(), tab.get(), results, tab, again, more.clone())}
         }
     }

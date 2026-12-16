@@ -22,6 +22,7 @@ use crate::ui::views::artist::ArtistViewProps;
 use crate::ui::views::liked::LikedProps;
 use crate::ui::views::playlist::PlaylistViewProps;
 use crate::ui::views::radio::RadioViewProps;
+use crate::ui::views::search::SearchTabsProps;
 use crate::ui::views::search::SearchViewProps;
 use crate::ui::wave::WaveClockProps;
 
@@ -158,6 +159,9 @@ fn TopBar(
         },
     );
 
+    let up_top = crate::ui::views::search::tabs_up_top();
+    let tabs_window = window.clone();
+
     view! {
         row(class = "top", on:pointer_down = window.move_drag_handler()) {
             // A control inside the handle stops the press, or the click it wants never forms.
@@ -201,6 +205,24 @@ fn TopBar(
                     }
                 }
             }
+
+            // The result tabs, beside the field while the results show and the window has room.
+            // They stay built and fold away, so they can open and close rather than appear.
+            {move || {
+                if !up_top.get() {
+                    return ().any();
+                }
+                view! {
+                    box(
+                        class = "top__tabs",
+                        class:top__tabs-on = move || router.current() == Route::Search,
+                        on:pointer_down = tabs_window.no_drag_handler()
+                    ) {
+                        SearchTabs()
+                    }
+                }
+                .any()
+            }}
 
             box(class = "top__gap")
 

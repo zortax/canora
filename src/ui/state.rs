@@ -66,6 +66,8 @@ pub struct AppState {
     pub query: RwSignal<String, LocalStorage>,
     /// Which tab of the results is open. It stays while the words change.
     pub search_tab: RwSignal<String, LocalStorage>,
+    /// Whether a search is out, for the mark beside the tabs wherever they stand.
+    pub search_busy: RwSignal<bool, LocalStorage>,
     /// Whether the dialog that makes a playlist is open, and the track to put in it once made,
     /// when a track's menu opened it.
     pub new_playlist: RwSignal<Option<Option<TrackId>>, LocalStorage>,
@@ -117,6 +119,7 @@ impl AppState {
             sync_epoch: RwSignal::new_local(0),
             query: RwSignal::new_local(String::new()),
             search_tab: RwSignal::new_local("all".to_owned()),
+            search_busy: RwSignal::new_local(false),
             new_playlist: RwSignal::new_local(None),
             wave: RwSignal::new_local(0),
             waving: RwSignal::new_local(0),

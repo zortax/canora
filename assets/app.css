@@ -11,6 +11,13 @@
         /* Covers keep a tighter corner of their own: a picture rounds less than a control. */
         --art-radius: 6px;
         --art-radius-lg: 8px;
+        /* What lights up under the pointer: rows, sidebar items, the tab under the choice. Rounder
+           than a control of the same height, as a highlight is a soft shape, not an edge. */
+        --hover-radius: 11px;
+        --hover-radius-lg: 14px;
+        /* One result tab, sized to stand in the top strip as tall as the search field. */
+        --tab-w: 72px;
+        --tab-h: 18px;
         /* Flat: nothing on the page carries elevation. Keep the lift for what floats over it. */
         --zui-shadow-xs: none;
         --zui-shadow-sm: none;
@@ -100,7 +107,7 @@
         justify-content: center;
         width: 20px;
         height: 20px;
-        border-radius: var(--zui-radius-sm);
+        border-radius: var(--hover-radius);
         color: var(--zui-color-muted-foreground);
     }
     .side__add:hover { background-color: var(--zui-color-accent); }
@@ -121,7 +128,7 @@
         align-items: center;
         gap: var(--zui-space-sm);
         padding: 0 var(--zui-space-sm);
-        border-radius: var(--zui-radius-sm);
+        border-radius: var(--hover-radius);
         color: var(--zui-color-muted-foreground);
     }
     .side__item:hover { background-color: var(--zui-color-accent); }
@@ -193,6 +200,22 @@
        sized by them: the row is given its width here instead, and the field shares it out. */
     .top__nav { align-items: center; gap: var(--zui-space-xs); flex: 0 1 352px; min-width: 0; }
     .top__gap { flex: 1 1 auto; height: 100%; }
+    /* The result tabs in the strip open from nothing beside the field and fade in as they do,
+       and fold back the same way when the results are left. The tabs inside keep their width
+       throughout, so they are uncovered rather than squeezed. */
+    .top__tabs {
+        flex: 0 0 auto;
+        width: 0;
+        opacity: 0;
+        overflow: hidden;
+        margin-left: 0;
+        transition:
+            width var(--zui-motion-duration-fast) var(--zui-motion-ease-standard),
+            opacity var(--zui-motion-duration-fast) var(--zui-motion-ease-standard),
+            margin-left var(--zui-motion-duration-fast) var(--zui-motion-ease-standard);
+    }
+    .top__tabs-on { width: 392px; opacity: 1; margin-left: var(--zui-space-sm); }
+    .top__tabs .search-tabs { width: 392px; }
     .top__end { align-items: center; gap: 2px; }
     /* The field gives way first in a narrow window, so the strip never outgrows the page. */
     .top__search { flex: 0 1 280px; min-width: 96px; margin-left: var(--zui-space-sm); }
@@ -396,7 +419,7 @@
         flex-direction: column;
         gap: 4px;
         padding: var(--zui-space-sm);
-        border-radius: var(--zui-radius-md);
+        border-radius: var(--hover-radius-lg);
         min-width: 0;
         overflow: hidden;
     }
@@ -419,34 +442,35 @@
     /* Each tab is as wide as the others (`PILL_WIDTH` in `src/ui/pills.rs`), so the pill's place
        is a multiple of that width. */
     /* An outline on the page's own colour, with only the chosen tab filled: the fill moves, the
-       frame stays. The thumb sits inside the frame's hairline and padding. */
+       frame stays. The thumb sits inside the frame's hairline and padding, and its corner is the
+       frame's less that inset, so the two curves run parallel. As tall as the search field. */
     .pills {
         position: relative;
         flex: 0 0 auto;
         padding: 2px;
         border: 1px solid var(--zui-color-border);
-        border-radius: var(--zui-radius-md);
+        border-radius: var(--hover-radius);
         background-color: var(--zui-color-background);
     }
     .pills__thumb {
         position: absolute;
         left: 2px;
         top: 2px;
-        width: 76px;
-        height: 24px;
-        border-radius: var(--zui-radius-sm);
+        width: var(--tab-w);
+        height: var(--tab-h);
+        border-radius: calc(var(--hover-radius) - 3px);
         background-color: var(--zui-color-accent);
         transition: transform var(--zui-motion-duration-normal) var(--zui-motion-ease-standard);
     }
     .pills__tab {
         position: relative;
-        width: 76px;
-        height: 24px;
+        width: var(--tab-w);
+        height: var(--tab-h);
         display: flex;
         align-items: center;
         justify-content: center;
-        border-radius: var(--zui-radius-sm);
-        font-size: 13px;
+        border-radius: calc(var(--hover-radius) - 3px);
+        font-size: var(--zui-type-size-xs);
         font-weight: 500;
         color: var(--zui-color-muted-foreground);
     }
@@ -454,8 +478,13 @@
 
     /* -- search ------------------------------------------------------------------------------ */
 
+    /* No side padding of its own: each part pads itself, so a scrolling pane runs to the
+       window's edge and its bar with it. */
     .search { gap: var(--zui-space-md); }
+    .search > .wait, .search > .zui-empty { padding: 0 var(--zui-space-md); }
     .search__bar { align-items: center; gap: var(--zui-space-sm); padding: 0 var(--zui-space-md); }
+    .search-tabs { align-items: center; gap: var(--zui-space-sm); flex: 0 0 auto; }
+    .search-tabs__busy { width: 16px; height: 16px; flex: 0 0 auto; display: flex; }
     .search__gap { flex: 1 1 auto; }
     .search__busy { width: 16px; height: 16px; color: var(--zui-color-muted-foreground); }
     .search__pane {
@@ -502,7 +531,7 @@
         gap: var(--zui-space-sm);
         height: var(--row);
         padding: 0 var(--zui-space-sm);
-        border-radius: var(--zui-radius-sm);
+        border-radius: var(--hover-radius);
         overflow: hidden;
         color: var(--zui-color-muted-foreground);
     }
@@ -719,19 +748,20 @@
 
     /* -- what plays next --------------------------------------------------------------------- */
 
-    .queue { width: 290px; padding: var(--zui-space-sm); }
+    /* Two classes: the popover's own padding is a scoped rule that a single class loses to. */
+    .zui-popover.queue { width: 290px; padding: var(--zui-space-xs); }
     .queue__body { gap: var(--zui-space-sm); }
     .queue__group { gap: 2px; min-height: 0; }
     .queue__label {
         font-size: var(--zui-type-size-xs);
         color: var(--zui-color-muted-foreground);
-        padding: 0 var(--zui-space-xs);
+        padding: var(--zui-space-xs) var(--zui-space-sm) 0;
     }
     .queue__list { max-height: 280px; overflow-y: auto; gap: 1px; }
     .queue__row {
         gap: 0;
-        padding: var(--zui-space-xs);
-        border-radius: var(--zui-radius-sm);
+        padding: 5px var(--zui-space-sm);
+        border-radius: var(--hover-radius);
         min-width: 0;
     }
     .queue__row:hover { background-color: var(--zui-color-accent); }

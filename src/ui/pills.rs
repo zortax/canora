@@ -10,7 +10,7 @@ use zgui::{component, view};
 use crate::ui::Erase;
 
 /// How wide one choice is, in CSS pixels. The sheet's `.pills__tab` and `.pills__thumb` match.
-pub const PILL_WIDTH: f32 = 76.0;
+pub const PILL_WIDTH: f32 = 72.0;
 
 /// A row of choices, one of them chosen.
 #[component]
