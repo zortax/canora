@@ -54,6 +54,24 @@ pub fn Shell(
     on_cleanup_local(move || drop(linking));
 
     let router = context.router;
+    let player = context.services.player.clone();
+    // The search field, for the shortcut that goes to it.
+    let search = NodeRef::new();
+    // The window has no key hook of its own: a key reaches the shortcuts only by rising from
+    // whatever has focus. So the root itself takes focus once it is built, and a key pressed
+    // before anything was clicked still lands somewhere.
+    let root = NodeRef::new();
+    let focusing = RenderEffect::new(move |done: Option<bool>| {
+        if done == Some(true) {
+            return true;
+        }
+        let bound = root.get().is_some();
+        if bound {
+            root.focus();
+        }
+        bound
+    });
+    on_cleanup_local(move || drop(focusing));
 
     view! {
         // The bar floats over the view: the list runs behind it and keeps its last rows
@@ -62,20 +80,32 @@ pub fn Shell(
         // The two side buttons on a mouse go back and forward, the way they do in a browser. The
         // handler sits on the window rather than on any one view, so they work wherever the
         // pointer is.
+        //
+        // The keys work the same way: whatever has focus, a key it does not use itself rises to
+        // here. Text fields keep their keys (see `top__search` and the dialogs' fields).
         stack(
             class = "app",
+            node_ref = root,
+            tabindex = Focus::Programmatic,
             on:pointer_down = move |ev: &mut EventCx<'_, events::PointerDown>| {
                 match ev.button {
                     Some(PointerButton::Back) => router.back(),
                     Some(PointerButton::Forward) => router.forward(),
                     _ => {}
                 }
+            },
+            on:key_down = move |ev| {
+                if shortcut(&ev.key, ev.modifiers, &player, router, search) {
+                    // A focused button would otherwise take Space as a press of its own.
+                    ev.prevent_default();
+                    ev.stop_propagation();
+                }
             }
         ) {
             row(class = "app__body") {
                 Sidebar()
                 column(class = "app__main") {
-                    TopBar(scheme = scheme, variant = variant)
+                    TopBar(scheme = scheme, variant = variant, search = search)
                     box(class = "app__view") {
                         View()
                     }
@@ -105,6 +135,8 @@ fn TopBar(
     scheme: RwSignal<ColorScheme, LocalStorage>,
     /// Which theme it uses.
     variant: RwSignal<Variant, LocalStorage>,
+    /// The search field, for the shortcut that goes to it.
+    search: NodeRef,
 ) -> impl IntoView {
     let context = ui();
     let router = context.router;
@@ -146,21 +178,22 @@ fn TopBar(
                 box(
                     class = "top__search",
                     // Escape empties the field and leaves the results for where the reader was.
+                    // Every key typed here stays here: a space is a space, not play or pause.
                     on:key_down = move |ev| {
                         if ev.key == Key::Named(NamedKey::Escape) {
                             state.query.set(String::new());
                             if router.current() == Route::Search {
                                 router.back();
                             }
-                            ev.stop_propagation();
                         }
+                        ev.stop_propagation();
                     }
                 ) {
                     InputGroup {
                         InputGroupAddon {
                             Icon(svg = art::SEARCH, size = IconSize::Xs)
                         }
-                        InputGroupInput(value = query, placeholder = "Search")
+                        InputGroupInput(node_ref = search, value = query, placeholder = "Search")
                     }
                 }
             }
@@ -411,4 +444,35 @@ fn View() -> impl IntoView {
             Route::Search => view! { SearchView() }.any(),
         }}
     }
+}
+
+/// Does what a key held with `held` stands for, and says whether it stood for anything.
+///
+/// - Space plays or pauses.
+/// - Ctrl+F, or `/`, goes to the search field.
+/// - Alt+Left and Alt+Right go back and forward.
+/// - Ctrl+Left and Ctrl+Right go to the previous and the next track.
+fn shortcut(
+    key: &Key,
+    held: Modifiers,
+    player: &crate::player::PlayerHandle,
+    router: crate::ui::router::Router,
+    search: NodeRef,
+) -> bool {
+    // Caps lock and num lock change nothing here.
+    let held = held.bits() & Modifiers::ALL.bits();
+    let none = held == Modifiers::NONE.bits();
+    let control = held == Modifiers::PRIMARY.bits();
+    let alt = held == Modifiers::ALT.bits();
+    match key {
+        Key::Named(NamedKey::Space) if none => player.toggle_play(),
+        Key::Named(NamedKey::ArrowLeft) if alt => router.back(),
+        Key::Named(NamedKey::ArrowRight) if alt => router.forward(),
+        Key::Named(NamedKey::ArrowLeft) if control => player.previous(),
+        Key::Named(NamedKey::ArrowRight) if control => player.next(),
+        Key::Character(text) if none && text.as_str() == "/" => search.focus(),
+        Key::Character(text) if control && text.eq_ignore_ascii_case("f") => search.focus(),
+        _ => return false,
+    }
+    true
 }
