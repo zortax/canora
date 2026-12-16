@@ -233,6 +233,14 @@
         justify-content: center;
         width: 14px;
         height: 14px;
+        transform: rotate(0deg);
+    }
+    /* Turns while the library is read, at the style engine's pace: no timer in the app. */
+    .top__spin-on {
+        animation-name: canora-turn;
+        animation-duration: 900ms;
+        animation-timing-function: linear;
+        animation-iteration-count: infinite;
     }
 
     /* A field that is being typed into needs no ring: the caret says so, and the ring is the
@@ -702,3 +710,8 @@
         line-height: 1.35;
     }
     .hello__note-bad { color: var(--zui-color-destructive); }
+
+@keyframes canora-turn {
+    from { transform: rotate(0deg) }
+    to { transform: rotate(360deg) }
+}

@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use zgui::prelude::*;
-use zgui::reactive::RwSignal;
+use zgui::reactive::{RenderEffect, RwSignal};
 use zgui::{component, view};
 use zgui_ui::prelude::*;
 
@@ -20,22 +20,37 @@ use crate::ui::state::ui;
 /// How often the position on the bar is redrawn while audio runs.
 const TICK: Duration = Duration::from_millis(250);
 
+/// The shortest time between two seeks while the position slider is dragged.
+const SEEK_GAP: Duration = Duration::from_millis(100);
+
 /// The bar under everything.
 #[component]
 pub fn PlayerBar() -> impl IntoView {
     let app = ui();
     let playback = app.playback;
 
-    // Wake whatever draws the position, four times a second. The engine reports twice a second,
-    // and the rest is read from the clock.
-    spawn_local(async move {
-        loop {
-            tokio::time::sleep(TICK).await;
-            if playback.status.get_untracked().is_playing() {
-                playback.tick.update(|tick| *tick = tick.wrapping_add(1));
+    // Wake whatever draws the position, four times a second, while audio runs. The engine
+    // reports twice a second, and the rest is read from the clock. Paused, nothing wakes.
+    let ticking = std::rc::Rc::new(std::cell::Cell::new(0_u64));
+    let tick_effect = RenderEffect::new({
+        let ticking = ticking.clone();
+        move |_| {
+            // Each run starts a loop of its own and ends the one before.
+            let run = ticking.get().wrapping_add(1);
+            ticking.set(run);
+            if !playback.status.get().is_playing() {
+                return;
             }
+            let ticking = ticking.clone();
+            spawn_local(async move {
+                while ticking.get() == run && playback.status.get_untracked().is_playing() {
+                    tokio::time::sleep(TICK).await;
+                    playback.tick.update(|tick| *tick = tick.wrapping_add(1));
+                }
+            });
         }
     });
+    on_cleanup_local(move || drop(tick_effect));
 
     // While the pointer holds the bar, show where it holds it rather than where the track is.
     let scrub = RwSignal::new_local(Option::<f64>::None);
@@ -50,14 +65,30 @@ pub fn PlayerBar() -> impl IntoView {
     // The bar takes a fixed range, and a track has its own length, so the bar carries the
     // position as a part of one and the seek turns it back into a time.
     let fraction = Signal::derive_local(move || (shown.get() / duration.get()).clamp(0.0, 1.0));
+    // A drag moves the slider on every pointer move. The first position goes to the engine at
+    // once, then at most one every `SEEK_GAP`, and the last one always: each seek restarts the
+    // decoder, and a dozen of them in a second stutter.
+    let wanted = std::rc::Rc::new(std::cell::Cell::new(Option::<Duration>::None));
+    let seeking = std::rc::Rc::new(std::cell::Cell::new(false));
     let seek = Binding::controlled(fraction, {
         let app = app.clone();
         move |part: f64| {
             let seconds = part.clamp(0.0, 1.0) * duration.get_untracked();
             scrub.set(Some(seconds));
-            app.services.player.seek(Duration::from_secs_f64(seconds));
-            // The engine reports the new position at once, so the hold can end here.
-            scrub.set(None);
+            wanted.set(Some(Duration::from_secs_f64(seconds)));
+            if seeking.replace(true) {
+                return;
+            }
+            let (wanted, seeking, app) = (wanted.clone(), seeking.clone(), app.clone());
+            spawn_local(async move {
+                while let Some(at) = wanted.take() {
+                    app.services.player.seek(at);
+                    tokio::time::sleep(SEEK_GAP).await;
+                }
+                seeking.set(false);
+                // The engine has reported the last position, so the hold can end here.
+                scrub.set(None);
+            });
         }
     });
 

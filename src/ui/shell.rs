@@ -231,33 +231,15 @@ fn forget(app: &std::rc::Rc<crate::ui::state::Ui>) {
     }
 }
 
-/// How far the sync mark turns between frames, in degrees.
-const SPIN_STEP: f64 = 12.0;
-
-/// How often it turns.
-const SPIN_EVERY: std::time::Duration = std::time::Duration::from_millis(40);
-
 /// Reads the library again.
 ///
-/// The mark turns while the reading runs. The style engine animates nothing on its own, so the
-/// angle is a signal a timer advances and the transform reads.
+/// The mark turns while the reading runs, by a keyframe animation the style sheet names.
 #[component]
 fn SyncButton() -> impl IntoView {
     let app = ui();
     let state = app.state;
 
     let syncing = Signal::derive_local(move || state.syncing.get());
-    let angle = RwSignal::new_local(0.0_f64);
-
-    let spinning = set_interval(SPIN_EVERY, move || {
-        if state.syncing.get_untracked() {
-            angle.update(|at| *at = (*at + SPIN_STEP) % 360.0);
-        } else if angle.get_untracked() != 0.0 {
-            // Come to rest upright rather than wherever the last frame left it.
-            angle.set(0.0);
-        }
-    });
-    on_cleanup_local(move || drop(spinning));
 
     view! {
         Button(
@@ -272,7 +254,7 @@ fn SyncButton() -> impl IntoView {
         ) {
             box(
                 class = "top__spin",
-                style:transform = move || Some(format!("rotate({}deg)", angle.get()))
+                class:top__spin-on = syncing
             ) {
                 Icon(svg = art::SYNC, size = IconSize::Sm, label = "Sync with Spotify")
             }

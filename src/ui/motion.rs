@@ -1,13 +1,13 @@
 //! Movement the style engine will not make.
 //!
-//! zgui reads `transition` and `animation` off a sheet and acts on neither: a value arrives at its
-//! destination on the frame it changes. Anything that has to travel is a signal a timer advances,
-//! and the view reads that signal as a length, an angle or a strength.
+//! A value the style sheet cannot move, such as a folder's height that has to reach a measured
+//! length, is a signal a short loop advances while it travels, and the view reads that signal as
+//! a length or a strength.
 
 use std::time::Duration;
 
 use zgui::prelude::*;
-use zgui::reactive::{LocalStorage, RwSignal};
+use zgui::reactive::{LocalStorage, RenderEffect, RwSignal};
 
 /// How often a travelling value is moved on.
 const STEP: Duration = Duration::from_millis(16);
@@ -25,22 +25,33 @@ pub fn travel(open: Signal<bool, LocalStorage>, span: Duration) -> Signal<f64, L
     let at = RwSignal::new_local(if open.get_untracked() { 1.0_f64 } else { 0.0 });
     let step = STEP.as_secs_f64() / span.as_secs_f64().max(f64::EPSILON);
 
-    // One timer, running while the view holds this value. It writes only while the value moves,
-    // so a folder at rest costs a comparison per frame and wakes nothing.
-    let timer = set_interval(STEP, move || {
+    // A loop runs only while the value travels: each change of `open` starts one and ends the
+    // one before, and a value at rest wakes nothing.
+    let run = std::rc::Rc::new(std::cell::Cell::new(0_u64));
+    let mover = RenderEffect::new(move |_| {
         let target = if open.get() { 1.0 } else { 0.0 };
-        let now = at.get_untracked();
-        if (now - target).abs() < f64::EPSILON {
+        let this = run.get().wrapping_add(1);
+        run.set(this);
+        if (at.get_untracked() - target).abs() < f64::EPSILON {
             return;
         }
-        let next = if target > now {
-            (now + step).min(1.0)
-        } else {
-            (now - step).max(0.0)
-        };
-        at.set(next);
+        let run = run.clone();
+        spawn_local(async move {
+            while run.get() == this {
+                let now = at.get_untracked();
+                if (now - target).abs() < f64::EPSILON {
+                    break;
+                }
+                at.set(if target > now {
+                    (now + step).min(1.0)
+                } else {
+                    (now - step).max(0.0)
+                });
+                tokio::time::sleep(STEP).await;
+            }
+        });
     });
-    on_cleanup_local(move || drop(timer));
+    on_cleanup_local(move || drop(mover));
 
     Signal::derive_local(move || ease(at.get()))
 }

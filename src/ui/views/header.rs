@@ -68,11 +68,13 @@ pub fn Header(
             if tracks.is_empty() {
                 return;
             }
-            // Turn shuffle on first, so the queue is built shuffled.
+            // Turn shuffle on first, so the queue is built shuffled, from a track picked at
+            // random: the shuffled order starts with the track it is given.
             app.services.player.set_shuffle(true);
+            let start = rand::random_range(0..tracks.len());
             app.services
                 .player
-                .play_tracks((*tracks).clone(), 0, context.get());
+                .play_tracks((*tracks).clone(), start, context.get());
         }
     };
 
