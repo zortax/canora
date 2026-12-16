@@ -2,8 +2,8 @@
 //!
 //! The line being sung is lit, and the words fill in as they are sung, like a progress bar run
 //! through the text. Spotify times lines only, so where the singing is inside a line is an
-//! estimate: the line's time is shared out over its letters, and a line followed by a long
-//! instrumental stretch is given the time its length suggests rather than the whole stretch.
+//! estimate: most of the time to the next line is shared out over the line's letters. A line
+//! followed by an instrumental stretch is given the time its length suggests instead.
 //!
 //! The strip asks Spotify only while it is open, for what plays and for what plays next.
 
@@ -21,6 +21,7 @@ use crate::models::{LyricLine, Lyrics, TrackId};
 use crate::player::state::PlaybackStore;
 use crate::ui::Erase;
 use crate::ui::icons::{IconProps, IconSize, art};
+use crate::ui::router::Route;
 use crate::ui::state::ui;
 
 /// The narrowest the strip may be, in CSS pixels.
@@ -33,10 +34,15 @@ const PAGE_LEAST: f32 = 440.0;
 /// The sidebar's width, as the sheet sets it.
 const SIDE_WIDTH: f32 = 210.0;
 
-/// How long one letter takes to sing, at the most, when a line is followed by a long stretch.
+/// How long one letter takes to sing, for a line whose own length has to say how long it lasts.
 const PER_LETTER: u32 = 140;
 /// The least time any line is given.
 const LEAST_LINE: u32 = 1_500;
+/// How much of the time to the next line the singing takes: a breath is left before it.
+const SUNG_SHARE: f32 = 0.9;
+/// How many times longer than a line's length suggests the wait for the next one has to be before
+/// it reads as an instrumental stretch.
+const STRETCH: u32 = 3;
 
 /// How long the strip leaves the scrolling to someone who scrolled it, before it follows the song
 /// again.
@@ -83,12 +89,12 @@ pub fn line_at(lines: &[LyricLine], ms: u32) -> Option<usize> {
         .checked_sub(1)
 }
 
-/// How long line `index` is sung for, as well as it can be told.
+/// How long line `index` is sung for, as well as it can be told: most of the time to the next
+/// line, unless what follows is an instrumental stretch, when its length decides.
 fn sung_for(lines: &[LyricLine], index: usize) -> u32 {
     let start = lines[index].start_ms;
-    let until_next = lines
-        .get(index + 1)
-        .map_or(u32::MAX, |next| next.start_ms.saturating_sub(start));
+    let next = lines.get(index + 1);
+    let until_next = next.map_or(u32::MAX, |next| next.start_ms.saturating_sub(start));
     let letters = lines[index]
         .words
         .chars()
@@ -98,17 +104,57 @@ fn sung_for(lines: &[LyricLine], index: usize) -> u32 {
         .unwrap_or(u32::MAX)
         .saturating_mul(PER_LETTER)
         .max(LEAST_LINE);
-    until_next.min(guess).max(1)
+    let stretch = next.is_none_or(LyricLine::is_gap) || until_next > guess.saturating_mul(STRETCH);
+    if stretch {
+        until_next.min(guess).max(1)
+    } else {
+        ((until_next as f32 * SUNG_SHARE) as u32).max(1)
+    }
+}
+
+/// The pieces a line fills by, and whether a space comes before each. Words are pieces; in a
+/// script written without spaces each character is one, so a long line still wraps and fills.
+pub fn pieces(words: &str) -> Vec<(String, bool)> {
+    let mut pieces = Vec::new();
+    for word in words.split_whitespace() {
+        let mut spaced = !pieces.is_empty();
+        let mut run = String::new();
+        for letter in word.chars() {
+            if unspaced(letter) {
+                if !run.is_empty() {
+                    pieces.push((std::mem::take(&mut run), spaced));
+                    spaced = false;
+                }
+                pieces.push((letter.to_string(), spaced));
+                spaced = false;
+            } else {
+                run.push(letter);
+            }
+        }
+        if !run.is_empty() {
+            pieces.push((run, spaced));
+        }
+    }
+    pieces
+}
+
+/// Whether `letter` belongs to a script written without spaces between words.
+fn unspaced(letter: char) -> bool {
+    matches!(u32::from(letter),
+        0x3040..=0x30FF // kana
+        | 0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF // han
+        | 0xAC00..=0xD7AF // hangul syllables
+        | 0x0E00..=0x0E7F // thai
+        | 0x3000..=0x303F | 0xFF00..=0xFFEF) // their punctuation and full widths
 }
 
 /// How far the singing has got through line `index` at `ms`: every word before the first number
 /// is sung, and the second is how much of that word is. All words sung reads as their count.
 pub fn fill_at(lines: &[LyricLine], index: usize, ms: u32) -> (usize, f32) {
     let line = &lines[index];
-    let words: Vec<usize> = line
-        .words
-        .split_whitespace()
-        .map(|it| it.chars().count())
+    let words: Vec<usize> = pieces(&line.words)
+        .iter()
+        .map(|(it, _)| it.chars().count())
         .collect();
     let total: usize = words.iter().sum();
     if total == 0 {
@@ -267,6 +313,17 @@ pub fn LyricsStrip() -> impl IntoView {
         let wanted = dragged.get().unwrap_or(prefs.width.get() as f32);
         wanted.clamp(LEAST_WIDTH, room(size.get().width.0).max(LEAST_WIDTH))
     });
+    // Over the page, the lyrics would hide wherever the sidebar or the search field went. Going
+    // somewhere closes them, so the place gone to shows.
+    let router = ui().router;
+    let leaving = RenderEffect::new(move |was: Option<Route>| {
+        let now = router.current();
+        if was.is_some_and(|was| was != now) && whole.get_untracked() {
+            prefs.open.set(false);
+        }
+        now
+    });
+    on_cleanup_local(move || drop(leaving));
     let release = move || {
         if dragged.get_untracked().is_some() {
             prefs.width.set(width.get_untracked().round() as u32);
@@ -546,7 +603,7 @@ fn sheet(lyrics: Rc<Lyrics>) -> AnyView {
     let wheel = move |_: &mut EventCx<'_, events::Wheel>| hands.set(Some(Instant::now()));
     view! {
         scroll(class = "lyr__scroll", node_ref = scroller, on:wheel = wheel) {
-            column(class = "lyr__lines") {
+            column(class = "lyr__lines", class:lyr__lines-plain = !synced) {
                 {(!synced).then(|| view! {
                     text(class = "lyr__note") {"These lyrics are not timed to the song."}
                 })}
@@ -566,12 +623,10 @@ fn words(
     on: Signal<bool, LocalStorage>,
     spot: Option<Memo<(usize, f32)>>,
 ) -> AnyView {
-    let words = line
-        .words
-        .split_whitespace()
+    let words = pieces(&line.words)
+        .into_iter()
         .enumerate()
-        .map(|(at, word)| {
-            let word = word.to_owned();
+        .map(|(at, (word, spaced))| {
             let ink = word.clone();
             let fill = move || {
                 let Some(spot) = spot else {
@@ -602,7 +657,7 @@ fn words(
                 .any()
             };
             view! {
-                box(class = "lyr__word") {
+                box(class = "lyr__word", class:lyr__word-spaced = spaced) {
                     text(class = "lyr__ink") {{ink}}
                     {fill}
                 }
@@ -615,13 +670,14 @@ fn words(
 
 #[cfg(test)]
 mod tests {
-    use super::{fill_at, line_at, next_change};
+    use super::{fill_at, line_at, next_change, pieces};
     use crate::models::LyricLine;
 
     fn lines() -> Vec<LyricLine> {
         [
             (1_000, "one two three"),
-            (4_000, "\u{266a}"),
+            (4_000, "four"),
+            (6_000, "\u{266a}"),
             (30_000, "last"),
         ]
         .into_iter()
@@ -637,11 +693,11 @@ mod tests {
         let lines = lines();
         assert_eq!(line_at(&lines, 500), None);
         assert_eq!(line_at(&lines, 1_000), Some(0));
-        assert_eq!(line_at(&lines, 31_000), Some(2));
-        // "onetwothree" is 11 letters: 1.54 seconds, well inside the 3 to the next line.
+        assert_eq!(line_at(&lines, 31_000), Some(3));
+        // "onetwothree" is 11 letters over 2.7 of the 3 seconds to the next line.
         assert_eq!(fill_at(&lines, 0, 1_000), (0, 0.0));
-        assert_eq!(fill_at(&lines, 0, 4_000).0, 3);
-        let (word, part) = fill_at(&lines, 0, 1_700);
+        assert_eq!(fill_at(&lines, 0, 3_800).0, 3);
+        let (word, part) = fill_at(&lines, 0, 2_200);
         assert_eq!(word, 1);
         assert!(part > 0.0 && part < 1.0);
     }
@@ -650,10 +706,20 @@ mod tests {
     fn a_line_before_a_long_gap_is_given_its_length_not_the_gap() {
         let lines = lines();
         // "last" has nothing after it, and is given the least time a line is: 1.5 seconds.
-        assert_eq!(fill_at(&lines, 2, 31_000).0, 0);
-        assert_eq!(fill_at(&lines, 2, 31_500).0, 1);
-        // Mid-fill the clock runs every frame; in the gap it waits for the next line.
+        assert_eq!(fill_at(&lines, 3, 31_000).0, 0);
+        assert_eq!(fill_at(&lines, 3, 31_500).0, 1);
+        // Mid-fill the clock runs every frame; in the stretch it waits for the next line.
         assert_eq!(next_change(&lines, 2_000), None);
+        // "four" is followed by the stretch, so it is given its own length, not 2 seconds' share.
+        assert_eq!(next_change(&lines, 5_600), Some(400));
         assert_eq!(next_change(&lines, 29_500), Some(500));
+    }
+
+    #[test]
+    fn a_line_without_spaces_fills_by_characters() {
+        let got = pieces("君の名は Mitsuha");
+        let words: Vec<&str> = got.iter().map(|(it, _)| it.as_str()).collect();
+        assert_eq!(words, ["君", "の", "名", "は", "Mitsuha"]);
+        assert_eq!(got.iter().filter(|(_, spaced)| *spaced).count(), 1);
     }
 }

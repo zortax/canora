@@ -59,7 +59,6 @@ pub fn Shell(
 
     let router = context.router;
     let player = context.services.player.clone();
-    let lyrics_whole = crate::ui::lyrics::takes_page();
     // The search field, for the shortcut that goes to it.
     let search = NodeRef::new();
     // The window has no key hook of its own: a key reaches the shortcuts only by rising from
@@ -108,9 +107,9 @@ pub fn Shell(
                 Sidebar()
                 column(class = "app__main") {
                     TopBar(scheme = scheme, variant = variant, search = search, home = root)
-                    // The lyrics stand beside the page, or in its place in a narrow window. The
-                    // page stays built either way, so it is where it was when they close.
-                    row(class = "app__content", class:app__content-lyrics = lyrics_whole) {
+                    // The lyrics stand beside the page, or over it in a narrow window. The page
+                    // stays built either way, so it is where it was when they close.
+                    row(class = "app__content") {
                         box(class = "app__view") {
                             View()
                         }

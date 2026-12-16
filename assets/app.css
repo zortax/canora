@@ -60,40 +60,60 @@
     .app__main { flex: 1 1 0; min-width: 0; min-height: 0; }
     /* The page stops level with the bar's lower edge: what scrolls runs frosted under the bar
        but never shows, cut off, in the strip between the bar and the window's edge. */
-    .app__content { flex: 1 1 0; min-height: 0; min-width: 0; margin-bottom: var(--bar-gap); }
+    .app__content {
+        position: relative;
+        flex: 1 1 0;
+        min-height: 0;
+        min-width: 0;
+        margin-bottom: var(--bar-gap);
+    }
     .app__view { flex: 1 1 0; min-width: 0; min-height: 0; overflow: hidden; }
-    /* A window too narrow for both: the lyrics take the page's place, and the page stays built
-       behind them at no width. */
-    .app__content-lyrics > .app__view { flex: 0 0 0; width: 0; }
 
     /* -- the lyrics strip -------------------------------------------------------------------- */
 
-    /* A panel on the right as the sidebar is one on the left: the same plane, running to the
-       window's edge so its scrollbar does, and on under the bar like every list. */
+    /* The lyrics share the page's ground, apart from it by a narrow gap that holds the handle
+       for resizing. The strip runs to the window's edge, so its scrollbar does, and on under the
+       bar like every list. */
     .lyr {
         position: relative;
         flex: 0 0 auto;
         min-height: 0;
-        background-color: var(--zui-color-sidebar);
-        border-top-left-radius: var(--zui-radius-lg);
+        padding-left: 12px;
     }
-    .lyr-whole { flex: 1 1 0; min-width: 0; border-top-left-radius: 0; }
-    /* Nine pixels to hold, drawn as the one-pixel edge in the middle of them. */
+    /* A window too narrow for both: the lyrics lie over the page, which keeps its layout and its
+       place underneath. */
+    .lyr-whole {
+        position: absolute;
+        left: 0;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        padding-left: 0;
+        background-color: var(--zui-color-background);
+    }
+    /* The gap is what is held; the small upright pill in its middle, level with the middle of
+       what shows above the bar, says so. */
     .lyr__grip {
         position: absolute;
-        left: -4px;
+        left: 0;
         top: 0;
-        bottom: 0;
-        width: 9px;
+        bottom: var(--bar);
+        width: 12px;
         z-index: 2;
         display: flex;
+        align-items: center;
         justify-content: center;
     }
     .lyr-whole > .lyr__grip { display: none; }
-    .lyr__grip-line { width: 1px; height: 100%; background-color: transparent; }
+    .lyr__grip-line {
+        width: 4px;
+        height: 32px;
+        border-radius: 2px;
+        background-color: var(--zui-color-border);
+        transition: background-color var(--zui-motion-duration-fast) var(--zui-motion-ease-standard);
+    }
     .lyr__grip:hover > .lyr__grip-line, .lyr__grip-on > .lyr__grip-line {
-        width: 2px;
-        background-color: var(--zui-color-primary);
+        background-color: var(--zui-color-muted-foreground);
     }
     .lyr__pane { flex: 1 1 0; min-height: 0; }
     .lyr__head {
@@ -133,8 +153,9 @@
         font-weight: 700;
     }
     .lyr__line-timed:hover { background-color: var(--zui-color-accent); }
-    .lyr__words { flex-wrap: wrap; column-gap: 0.28em; }
+    .lyr__words { flex-wrap: wrap; }
     .lyr__word { position: relative; flex: 0 0 auto; }
+    .lyr__word-spaced { margin-left: 0.28em; }
     .lyr__ink, .lyr__gap {
         color: oklch(from var(--zui-color-foreground) l c h / 34%);
         transition: color var(--zui-motion-duration-normal) var(--zui-motion-ease-standard);
@@ -142,6 +163,8 @@
     .lyr__line-on .lyr__ink, .lyr__line-on .lyr__gap {
         color: oklch(from var(--zui-color-foreground) l c h / 58%);
     }
+    /* Lyrics without times have nothing to light, and are read as plain text. */
+    .lyr__lines-plain .lyr__ink { color: oklch(from var(--zui-color-foreground) l c h / 82%); }
     .lyr__fill {
         position: absolute;
         left: 0;
