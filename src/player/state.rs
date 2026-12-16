@@ -180,7 +180,20 @@ impl PlaybackStore {
             PlaybackEvent::VolumeChanged { volume } => self.volume.set(volume),
             PlaybackEvent::ShuffleChanged(on) => self.shuffle.set(on),
             PlaybackEvent::RepeatChanged(repeat) => self.repeat.set(repeat),
-            PlaybackEvent::QueueChanged { upcoming } => self.upcoming.set(upcoming),
+            PlaybackEvent::QueueChanged {
+                upcoming,
+                index,
+                queue_len,
+            } => {
+                self.upcoming.set(upcoming);
+                // A removal or a reshuffle moves the playing track without starting another.
+                self.playing.update(|it| {
+                    if let Some(it) = it {
+                        it.index = index;
+                        it.queue_len = queue_len;
+                    }
+                });
+            }
             // The header shows the state of the connection. That state belongs to the account,
             // and the code at the event channel writes it.
             PlaybackEvent::Connection(_) => {}

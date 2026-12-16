@@ -564,8 +564,11 @@ impl<F: FnMut(PlaybackEvent)> Engine<F> {
 
     /// Tells the interface what plays next.
     fn report_queue(&mut self) {
+        let (index, queue_len) = self.queue.position();
         (self.report)(PlaybackEvent::QueueChanged {
             upcoming: self.queue.upcoming(UPCOMING),
+            index,
+            queue_len,
         });
     }
 }

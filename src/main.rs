@@ -170,7 +170,7 @@ async fn play(runtime: tokio::runtime::Handle) -> anyhow::Result<()> {
             crate::player::PlaybackEvent::TrackStarted { track, index, .. } => {
                 tracing::info!(index, name = %track.name, by = %track.artist_line(), "track");
             }
-            crate::player::PlaybackEvent::QueueChanged { upcoming } => {
+            crate::player::PlaybackEvent::QueueChanged { upcoming, .. } => {
                 tracing::info!(to_come = upcoming.len(), "queue");
             }
             other => tracing::info!(event = ?other),

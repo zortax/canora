@@ -59,6 +59,10 @@ pub enum PlaybackEvent {
     QueueChanged {
         /// The next few tracks.
         upcoming: Vec<Track>,
+        /// Where the playing track now sits in the play order.
+        index: usize,
+        /// How long the play order now is.
+        queue_len: usize,
     },
     /// The connection to Spotify went, or came back.
     Connection(Connection),

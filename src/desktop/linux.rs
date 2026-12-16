@@ -98,7 +98,7 @@ impl Snapshot {
                     RepeatMode::One => LoopStatus::Track,
                 })]
             }
-            PlaybackEvent::QueueChanged { upcoming } => {
+            PlaybackEvent::QueueChanged { upcoming, .. } => {
                 self.has_next = !upcoming.is_empty();
                 vec![Property::CanGoNext(self.has_next)]
             }
