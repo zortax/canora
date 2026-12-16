@@ -80,7 +80,7 @@
         color: var(--zui-color-primary);
     }
     .side__name { font-size: var(--zui-type-size-md); font-weight: 600; letter-spacing: 0.01em; }
-    .side__group { gap: 2px; min-height: 0; }
+    .side__group { gap: 2px; min-height: 0; flex: 0 0 auto; }
     .side__group-grow { flex: 1 1 auto; }
     .side__label {
         font-size: var(--zui-type-size-xs);
@@ -100,7 +100,14 @@
         color: var(--zui-color-muted-foreground);
     }
     .side__add:hover { background-color: var(--zui-color-accent); }
-    .side__list { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+    /* The panel runs under the floating bar, as the page does, so its last playlist can still
+       scroll clear of it. */
+    .side__list {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow-y: auto;
+        padding-bottom: calc(var(--bar) + var(--bar-gap));
+    }
     .side__items { gap: 1px; }
     .side__item {
         overflow: hidden;
@@ -175,11 +182,13 @@
         padding: var(--zui-space-xs) var(--zui-space-sm) var(--zui-space-xs) var(--zui-space-md);
         height: var(--top);
         flex: 0 0 auto;
+        min-width: 0;
     }
     .top__nav { align-items: center; gap: var(--zui-space-xs); }
     .top__gap { flex: 1 1 auto; height: 100%; }
     .top__end { align-items: center; gap: 2px; }
-    .top__search { width: 200px; margin-left: var(--zui-space-sm); }
+    /* The field gives way first in a narrow window, so the strip never outgrows the page. */
+    .top__search { flex: 0 1 200px; min-width: 96px; margin-left: var(--zui-space-sm); }
     /* A short field holds its text in the middle by leading rather than by padding: every piece
        of the strip is one line tall, and that line is the whole height of the strip. The default
        field pads four pixels above and below a line already taller than what is left. */
@@ -469,7 +478,7 @@
        shift the duration left until the pointer arrived. */
     .trk {
         display: grid;
-        grid-template-columns: 34px 1fr 24px 46px;
+        grid-template-columns: 34px minmax(0, 1fr) 24px 46px;
         align-items: center;
         gap: var(--zui-space-sm);
         height: var(--row);
