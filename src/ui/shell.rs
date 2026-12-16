@@ -150,7 +150,7 @@ fn TopBar(
             let searching = !text.trim().is_empty();
             state.query.set(text);
             // Typing goes to the results. Clearing the field goes back.
-            if searching && router.current() != Route::Search {
+            if searching && router.current_untracked() != Route::Search {
                 router.go(Route::Search);
             }
         },
@@ -182,7 +182,7 @@ fn TopBar(
                     on:key_down = move |ev| {
                         if ev.key == Key::Named(NamedKey::Escape) {
                             state.query.set(String::new());
-                            if router.current() == Route::Search {
+                            if router.current_untracked() == Route::Search {
                                 router.back();
                             }
                             // Out of the field, so the next Space plays rather than types.

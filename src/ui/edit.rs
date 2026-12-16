@@ -87,7 +87,7 @@ pub fn PlaylistDialogs() -> impl IntoView {
                         .playlists
                         .update(|playlists| playlists.retain(|it| it.id.as_ref() != Some(&id)));
                     // Leave the page of what is gone, and only that page.
-                    if router.current() == Route::Playlist(id.clone()) {
+                    if router.current_untracked() == Route::Playlist(id.clone()) {
                         router.go(Route::Liked);
                     }
                 }

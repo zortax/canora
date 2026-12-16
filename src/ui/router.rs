@@ -59,12 +59,21 @@ impl Router {
             .unwrap_or_default()
     }
 
+    /// Where the interface is, read without subscribing: for handlers and tasks, which run
+    /// outside any reactive scope.
+    #[must_use]
+    pub fn current_untracked(&self) -> Route {
+        self.stack
+            .with_untracked(|stack| stack.last().cloned())
+            .unwrap_or_default()
+    }
+
     /// Goes to `route`.
     ///
     /// Going where the interface already is does nothing, so a second click on the same playlist
     /// leaves the history alone.
     pub fn go(&self, route: Route) {
-        if self.current() == route {
+        if self.current_untracked() == route {
             return;
         }
         self.stack.update(|stack| stack.push(route));
