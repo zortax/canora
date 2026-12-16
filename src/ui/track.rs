@@ -255,11 +255,14 @@ pub fn TrackRow(
             }
         }
     };
+    // The row keeps its hover colour while its menu is open, so it is clear what the menu is for.
+    let menu_open = RwSignal::new_local(false);
     view! {
-        ContextMenu {
+        ContextMenu(on_open_change = UnsyncCallback::new(move |open| menu_open.set(open))) {
             ContextMenuTrigger {
                 row(
                     class = "trk",
+                    class:trk-menu = move || menu_open.get(),
                     class:trk-on = move || playing.get(),
                     class:trk-off = move || !playable,
                     class:trk-liked = move || is_liked.get(),

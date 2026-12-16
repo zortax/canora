@@ -508,7 +508,8 @@
         overflow: hidden;
         color: var(--zui-color-muted-foreground);
     }
-    .trk:hover { background-color: var(--zui-color-accent); }
+    .trk:hover, .trk-menu { background-color: var(--zui-color-accent); }
+    .trk-menu .trk__acts { display: flex; }
     .trk-off { opacity: 0.45; }
 
     /* The cover, with the number over it. The number gives way to a dot on the track that
