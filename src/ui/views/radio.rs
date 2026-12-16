@@ -6,16 +6,15 @@
 use std::rc::Rc;
 
 use zgui::prelude::*;
-use zgui::reactive::RwSignal;
+use zgui::reactive::{RenderEffect, RwSignal};
 use zgui::{component, view};
 
 use crate::models::{Track, TrackId};
 use crate::player::PlayContext;
-use crate::ui::Erase;
 use crate::ui::format;
 use crate::ui::state::ui;
 use crate::ui::track::TracklistProps;
-use crate::ui::views::WaitingProps;
+use crate::ui::views::ListStatusProps;
 use crate::ui::views::header::HeaderProps;
 
 /// A station built around one track.
@@ -28,27 +27,45 @@ pub fn RadioView(
     let tracks = app.state.tracks;
     tracks.set(Rc::new(Vec::new()));
     let loading = RwSignal::new_local(true);
+    let error = RwSignal::new_local(None::<String>);
+    // Bumped by "Try again".
+    let attempt = RwSignal::new_local(0_u64);
     let about = RwSignal::new_local(Option::<Track>::None);
 
-    {
+    let reading = RenderEffect::new({
         let app = app.clone();
         let seed = seed.clone();
-        spawn_local(async move {
-            match app
-                .services
-                .library
-                .radio(&seed, crate::library::Why::Open)
-                .await
-            {
-                Ok(found) => {
-                    about.set(found.first().cloned());
-                    tracks.set(Rc::new(found));
+        move |_| {
+            let _ = attempt.get();
+            let app = app.clone();
+            let seed = seed.clone();
+            spawn_local(async move {
+                match app
+                    .services
+                    .library
+                    .radio(&seed, crate::library::Why::Open)
+                    .await
+                {
+                    Ok(found) => {
+                        about.set(found.first().cloned());
+                        tracks.set(Rc::new(found));
+                        error.set(None);
+                    }
+                    Err(why) => {
+                        tracing::warn!(error = %why, %seed, "cannot build the station");
+                        error.set(Some(why.to_string()));
+                    }
                 }
-                Err(error) => tracing::warn!(%error, %seed, "cannot build the station"),
-            }
-            loading.set(false);
-        });
-    }
+                loading.set(false);
+            });
+        }
+    });
+    on_cleanup_local(move || drop(reading));
+    let retry = UnsyncCallback::new(move |()| {
+        error.set(None);
+        loading.set(true);
+        attempt.update(|it| *it += 1);
+    });
 
     let context = Signal::stored_local(PlayContext::Radio { seed });
 
@@ -97,15 +114,14 @@ pub fn RadioView(
                 tracks = tracks,
                 context = context
             )
-            box(class = "view__wait") {
-                {move || {
-                    if tracks.with(|tracks| tracks.is_empty()) && loading.get() {
-                        view! { Waiting() }.any()
-                    } else {
-                        ().any()
-                    }
-                }}
-            }
+            ListStatus(
+                empty = Signal::derive_local(move || tracks.with(|it| it.is_empty())),
+                loading = loading,
+                error = error,
+                retry = retry,
+                empty_title = "No station for this song",
+                empty_text = "Spotify had nothing to build one from."
+            )
             box(class = "view__list") {
                 Tracklist(tracks = tracks, context = context)
             }

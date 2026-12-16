@@ -23,8 +23,18 @@ pub struct Followed {
     /// Whether the list is still on its way, with nothing cached to show meanwhile.
     pub loading: RwSignal<bool, LocalStorage>,
     /// Why the last reading failed, when it did.
-    #[allow(dead_code, reason = "the error states read it; the views draw them next")]
     pub error: RwSignal<Option<String>, LocalStorage>,
+    /// Bumped to ask the library again, as "Try again" does.
+    pub attempt: RwSignal<u64, LocalStorage>,
+}
+
+impl Followed {
+    /// Asks the library for the list once more.
+    pub fn retry(&self) {
+        self.error.set(None);
+        self.loading.set(true);
+        self.attempt.update(|it| *it += 1);
+    }
 }
 
 /// Follows the list under `key` for as long as the calling view lives.
@@ -44,6 +54,7 @@ where
     tracks.set(Rc::new(Vec::new()));
     let loading = RwSignal::new_local(true);
     let error = RwSignal::new_local(None::<String>);
+    let attempt = RwSignal::new_local(0_u64);
 
     // Read the cache now, and again on every change the library announces.
     let services = app.services.clone();
@@ -66,6 +77,7 @@ where
     // Ask the library on open, and by hand on each press of sync.
     let asking = RenderEffect::new(move |previous: Option<u64>| {
         let pressed = state.sync_epoch.get();
+        let _ = attempt.get();
         let why = if previous.is_none() { Why::Open } else { Why::Manual };
         let reply = ensure(why);
         spawn_local(async move {
@@ -91,5 +103,6 @@ where
         tracks,
         loading,
         error,
+        attempt,
     }
 }

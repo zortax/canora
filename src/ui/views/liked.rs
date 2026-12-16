@@ -8,10 +8,9 @@ use zgui::{component, view};
 
 use crate::player::PlayContext;
 use crate::ui::format;
-use crate::ui::Erase;
 use crate::ui::state::ui;
 use crate::ui::track::TracklistProps;
-use crate::ui::views::WaitingProps;
+use crate::ui::views::ListStatusProps;
 use crate::ui::views::header::HeaderProps;
 
 /// The saved tracks.
@@ -24,7 +23,6 @@ pub fn Liked() -> impl IntoView {
         async move { library.sync_liked(why).await }
     });
     let tracks = list.tracks;
-    let loading = list.loading;
 
     let summary = Signal::derive_local(move || {
         let tracks = tracks.get();
@@ -43,15 +41,14 @@ pub fn Liked() -> impl IntoView {
                 context = Signal::stored_local(PlayContext::Liked),
                 hearted = true
             )
-            box(class = "view__wait") {
-                {move || {
-                    if tracks.with(|tracks| tracks.is_empty()) && loading.get() {
-                        view! { Waiting() }.any()
-                    } else {
-                        ().any()
-                    }
-                }}
-            }
+            ListStatus(
+                empty = Signal::derive_local(move || tracks.with(|it| it.is_empty())),
+                loading = list.loading,
+                error = list.error,
+                retry = UnsyncCallback::new(move |()| list.retry()),
+                empty_title = "No liked songs yet",
+                empty_text = "Songs you save with the heart show up here."
+            )
             box(class = "view__list") {
                 Tracklist(
                     tracks = tracks,

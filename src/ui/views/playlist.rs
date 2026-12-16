@@ -16,7 +16,7 @@ use crate::ui::Erase;
 use crate::ui::router::Route;
 use crate::ui::state::ui;
 use crate::ui::track::TracklistProps;
-use crate::ui::views::WaitingProps;
+use crate::ui::views::ListStatusProps;
 use crate::ui::views::header::HeaderProps;
 
 /// One playlist.
@@ -36,7 +36,6 @@ pub fn PlaylistView(
         })
     };
     let tracks = list.tracks;
-    let loading = list.loading;
 
     // The name and the cover follow the sidebar, so a rename shows here too. A playlist the
     // sidebar does not hold, opened from search, is read once on its own.
@@ -118,23 +117,14 @@ pub fn PlaylistView(
                     }
                 }}
             }
-            box(class = "view__wait") {
-                {move || {
-                    if !tracks.with(|tracks| tracks.is_empty()) {
-                        ().any()
-                    } else if loading.get() {
-                        view! { Waiting() }.any()
-                    } else {
-                        view! {
-                            Empty {
-                                EmptyTitle {"Nothing here yet"}
-                                EmptyDescription {"This playlist holds no tracks."}
-                            }
-                        }
-                        .any()
-                    }
-                }}
-            }
+            ListStatus(
+                empty = Signal::derive_local(move || tracks.with(|it| it.is_empty())),
+                loading = list.loading,
+                error = list.error,
+                retry = UnsyncCallback::new(move |()| list.retry()),
+                empty_title = "Nothing here yet",
+                empty_text = "This playlist holds no tracks."
+            )
             box(class = "view__list") {
                 Tracklist(tracks = tracks, context = context)
             }

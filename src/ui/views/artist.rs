@@ -6,7 +6,7 @@
 use std::rc::Rc;
 
 use zgui::prelude::*;
-use zgui::reactive::RwSignal;
+use zgui::reactive::{RenderEffect, RwSignal};
 use zgui::{component, view};
 use zgui_ui::prelude::*;
 
@@ -19,6 +19,7 @@ use crate::ui::Erase;
 use crate::ui::state::ui;
 use crate::ui::track::{ROW_HEIGHT, TracklistProps};
 use crate::ui::views::header::HeaderProps;
+use crate::ui::views::WaitingProps;
 
 /// One artist.
 #[component]
@@ -31,27 +32,42 @@ pub fn ArtistView(
     let top = RwSignal::new_local(Rc::new(Vec::<Track>::new()));
     let albums = RwSignal::new_local(Rc::new(Vec::<Album>::new()));
 
-    {
+    let error = RwSignal::new_local(None::<String>);
+    // Bumped by "Try again".
+    let attempt = RwSignal::new_local(0_u64);
+
+    let reading = RenderEffect::new({
         let app = app.clone();
         let id = id.clone();
-        spawn_local(async move {
-            // The session states the artist, their most played tracks and every release in one
-            // reading, kept for a day.
-            match app
-                .services
-                .library
-                .artist(&id, crate::library::Why::Open)
-                .await
-            {
-                Ok((found, releases, tracks)) => {
-                    artist.set(Some(found));
-                    top.set(Rc::new(tracks));
-                    albums.set(Rc::new(releases));
+        move |_| {
+            let _ = attempt.get();
+            let app = app.clone();
+            let id = id.clone();
+            spawn_local(async move {
+                // The session states the artist, their most played tracks and every release in
+                // one reading, kept for a day.
+                match app
+                    .services
+                    .library
+                    .artist(&id, crate::library::Why::Open)
+                    .await
+                {
+                    Ok((found, releases, tracks)) => {
+                        artist.set(Some(found));
+                        top.set(Rc::new(tracks));
+                        albums.set(Rc::new(releases));
+                        error.set(None);
+                    }
+                    Err(why) => {
+                        tracing::warn!(error = %why, %id, "cannot read the artist");
+                        error.set(Some(why.to_string()));
+                    }
                 }
-                Err(error) => tracing::warn!(%error, %id, "cannot read the artist"),
-            }
-        });
-    }
+            });
+        }
+    });
+    on_cleanup_local(move || drop(reading));
+    let arrived = Signal::derive_local(move || artist.with(Option::is_some));
 
     let title = Signal::derive_local(move || {
         artist.with(|artist| artist.as_ref().map(|it| it.name.clone()).unwrap_or_default())
@@ -134,47 +150,72 @@ pub fn ArtistView(
                 }}
             }
 
-            column(class = "sect") {
-                {move || {
-                    if has_top.get() {
-                        view! {
-                            row(class = "sect__head") {
-                                text(class = "sect__label") {"Popular"}
-                                box(class = "hdr__spacer") {}
-                                {move || {
-                                    if !more_than_shown.get() {
-                                        return ().any();
+            {move || {
+                if !arrived.get() {
+                    return match error.get() {
+                        Some(why) => view! {
+                            Empty {
+                                EmptyTitle {"This did not load"}
+                                EmptyDescription {{why}}
+                                Button(
+                                    variant = ButtonVariant::Outline,
+                                    size = ButtonSize::Sm,
+                                    on:click = move |_| {
+                                        error.set(None);
+                                        attempt.update(|it| *it += 1);
                                     }
-                                    view! {
-                                        Button(
-                                            variant = ButtonVariant::Ghost,
-                                            size = ButtonSize::Sm,
-                                            on:click = move |_| expanded.update(|it| *it = !*it)
-                                        ) {
-                                            text {{move || {
-                                                if expanded.get() { "Show less" } else { "Show more" }
-                                            }}}
-                                        }
-                                    }
-                                    .any()
-                                }}
-                            }
-                            box(class = "sect__top", style:height = top_height) {
-                                Tracklist(
-                                    tracks = shown,
-                                    context = Signal::stored_local(PlayContext::Adhoc)
-                                )
+                                ) {"Try again"}
                             }
                         }
-                        .any()
-                    } else {
-                        ().any()
-                    }
-                }}
+                        .any(),
+                        None => view! { Waiting() }.any(),
+                    };
+                }
+                view! {
+                    column(class = "sect") {
+                        {move || {
+                            if has_top.get() {
+                                view! {
+                                    row(class = "sect__head") {
+                                        text(class = "sect__label") {"Popular"}
+                                        box(class = "hdr__spacer") {}
+                                        {move || {
+                                            if !more_than_shown.get() {
+                                                return ().any();
+                                            }
+                                            view! {
+                                                Button(
+                                                    variant = ButtonVariant::Ghost,
+                                                    size = ButtonSize::Sm,
+                                                    on:click = move |_| expanded.update(|it| *it = !*it)
+                                                ) {
+                                                    text {{move || {
+                                                        if expanded.get() { "Show less" } else { "Show more" }
+                                                    }}}
+                                                }
+                                            }
+                                            .any()
+                                        }}
+                                    }
+                                    box(class = "sect__top", style:height = top_height) {
+                                        Tracklist(
+                                            tracks = shown,
+                                            context = Signal::stored_local(PlayContext::Adhoc)
+                                        )
+                                    }
+                                }
+                                .any()
+                            } else {
+                                ().any()
+                            }
+                        }}
 
-                text(class = "sect__label") {"Releases"}
-                AlbumGrid(albums = albums)
-            }
+                        text(class = "sect__label") {"Releases"}
+                        AlbumGrid(albums = albums)
+                    }
+                }
+                .any()
+            }}
         }
     }
 }
