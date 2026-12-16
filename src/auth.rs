@@ -268,10 +268,7 @@ pub fn standby(credentials: Cache) -> Standby {
     );
     let refresh_token = load_refresh(&client_id);
     Standby {
-        session: SessionCell::new(Session::new(
-            SessionConfig::default(),
-            Some(credentials.clone()),
-        )),
+        session: SessionCell::new(Session::new(session_config(), Some(credentials.clone()))),
         client_id,
         refresh_token,
         credentials,
@@ -313,7 +310,7 @@ pub async fn relink(standby: &Standby) -> Result<Option<Session>, AuthError> {
     let session = standby
         .runtime
         .spawn(async move {
-            let session = Session::new(SessionConfig::default(), Some(credentials));
+            let session = Session::new(session_config(), Some(credentials));
             session.connect(stored, true).await.map(|()| session)
         })
         .await??;
@@ -434,6 +431,34 @@ pub fn open_cache() -> Result<Cache, AuthError> {
                 .audio_cache_bytes(),
         ),
     )?)
+}
+
+/// The settings every session starts with.
+///
+/// The device identifier is kept on disk, so a reconnect and the next run are the same device to
+/// Spotify, not a new one each time.
+fn session_config() -> SessionConfig {
+    let mut config = SessionConfig::default();
+    if let Some(id) = device_id() {
+        config.device_id = id;
+    }
+    config
+}
+
+/// The identifier this installation uses, made the first time it is asked for.
+fn device_id() -> Option<String> {
+    let path = crate::config::cache_dir().ok()?.join("credentials").join("device-id");
+    if let Ok(text) = std::fs::read_to_string(&path) {
+        let text = text.trim();
+        if !text.is_empty() {
+            return Some(text.to_owned());
+        }
+    }
+    let id = SessionConfig::default().device_id;
+    if let Err(error) = std::fs::write(&path, &id) {
+        tracing::warn!(%error, "cannot keep the device identifier");
+    }
+    Some(id)
 }
 
 /// Where the refresh token is kept.
