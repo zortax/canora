@@ -106,7 +106,8 @@ impl ApiError {
 /// Reads and edits a Spotify account.
 pub struct ApiClient {
     http: Http,
-    me: OnceLock<UserProfile>,
+    /// Who is signed in. Read once; callers that ask at the same time share the one request.
+    me: tokio::sync::OnceCell<UserProfile>,
     /// The streaming session, for the playlists the Web API refuses.
     session: crate::session::SessionCell,
     /// The local copy of the library, when there is one.
@@ -141,7 +142,7 @@ impl ApiClient {
             .unwrap_or_default();
         Self {
             http: Http::new(client, tokens),
-            me: OnceLock::new(),
+            me: tokio::sync::OnceCell::new(),
             session: login.session.clone(),
             store: OnceLock::new(),
         }
@@ -174,11 +175,13 @@ impl ApiClient {
     ///
     /// The answer never changes while the application runs, so it is read once.
     pub async fn me(&self) -> Result<&UserProfile, ApiError> {
-        if let Some(me) = self.me.get() {
-            return Ok(me);
-        }
-        let user: wire::PrivateUser = self.http.request(Method::Get, "/me", &[], NO_BODY).await?;
-        Ok(self.me.get_or_init(|| user.into()))
+        self.me
+            .get_or_try_init(|| async {
+                let user: wire::PrivateUser =
+                    self.http.request(Method::Get, "/me", &[], NO_BODY).await?;
+                Ok(user.into())
+            })
+            .await
     }
 
     // -- playlists ---------------------------------------------------------------------------
@@ -325,7 +328,8 @@ impl ApiClient {
             .http
             .request(
                 Method::Post,
-                &format!("/users/{me}/playlists"),
+                // The 2026 Web API refuses `/users/{id}/playlists` to an app in development mode.
+                "/me/playlists",
                 &[],
                 Some(&json!({ "name": name, "public": false })),
             )
@@ -350,12 +354,13 @@ impl ApiClient {
     /// Spotify keeps no delete for a playlist. Unfollowing is what removes it from a library, and
     /// it is what the interface offers as "Delete".
     pub async fn unfollow_playlist(&self, id: &PlaylistId) -> Result<(), ApiError> {
+        // The 2026 Web API refuses `/playlists/{id}/followers`; the library takes the URI instead.
         self.http
             .call(
                 Method::Delete,
-                &format!("/playlists/{id}/followers"),
-                &[],
-                NO_BODY,
+                "/me/library",
+                &[("uris", format!("spotify:playlist:{id}"))],
+                Some(&empty_body()),
             )
             .await
     }
