@@ -155,13 +155,19 @@ pub fn TrackRow(
     let lone_artist = (track.artists.len() == 1).then(|| track.artists[0].id.clone());
 
     // Plays the list from here, reading the list as it is at the press. A press on the track
-    // that is already loaded holds or resumes it rather than starting it again.
+    // that is already loaded from this same list holds or resumes it rather than starting it
+    // again. The same track in another list plays from that list instead; a row with no list
+    // behind it, in search or on an artist, has nowhere else to play from, so it holds too.
     let play: Rc<dyn Fn()> = {
         let app = app.clone();
         let context = context.clone();
         let id = id.clone();
         Rc::new(move || {
-            if playing.get_untracked() {
+            let same_list = context == PlayContext::Adhoc
+                || playback
+                    .playing
+                    .with_untracked(|it| it.as_ref().is_some_and(|it| it.context == context));
+            if playing.get_untracked() && same_list {
                 app.services.player.toggle_play();
                 return;
             }
