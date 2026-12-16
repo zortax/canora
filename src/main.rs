@@ -10,6 +10,7 @@ mod models;
 mod player;
 mod session;
 mod services;
+mod spike;
 mod ui;
 
 use std::time::Duration;
@@ -79,6 +80,18 @@ fn main() -> anyhow::Result<()> {
                 .unwrap_or_else(|| "0VjIjW4GlUZAMYd2vXMi3b".to_owned());
             return tokio.handle().block_on(station(&id));
         }
+        // Read-only probes of the session endpoints the library is built on.
+        Some("rootlist-meta") => return tokio.handle().block_on(spike::rootlist_meta()),
+        Some("revision") => {
+            let id = args.next().context("which playlist")?;
+            return tokio.handle().block_on(spike::revision(&id));
+        }
+        Some("meta") => {
+            let path = args.next().context("a file of ids, one a line")?;
+            let kind = args.next().unwrap_or_else(|| "track".to_owned());
+            return tokio.handle().block_on(spike::meta(&path, &kind));
+        }
+        Some("liked-delta") => return tokio.handle().block_on(spike::liked_delta()),
         _ => {}
     }
 
