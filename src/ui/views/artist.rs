@@ -161,8 +161,10 @@ pub fn ArtistView(
 
             {move || {
                 if !arrived.get() {
+                    // In the same place a list puts its own: under the header, not in the middle.
                     return match error.get() {
                         Some(why) => view! {
+                            box(class = "view__wait") {
                             Empty {
                                 EmptyTitle {"This did not load"}
                                 EmptyDescription {{why}}
@@ -174,6 +176,7 @@ pub fn ArtistView(
                                         attempt.update(|it| *it += 1);
                                     }
                                 ) {"Try again"}
+                            }
                             }
                         }
                         .any(),

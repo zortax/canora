@@ -67,7 +67,9 @@ fn QueuePanel() -> impl IntoView {
 
     // Where the queue came from, as a reader knows it.
     let source = Signal::derive_local(move || {
-        let context = playback.playing.with(|it| it.as_ref().map(|it| it.context.clone()))?;
+        let context = playback
+            .playing
+            .with(|it| it.as_ref().map(|it| it.context.clone()))?;
         let name = match context {
             crate::player::PlayContext::Liked => "Liked Songs".to_owned(),
             crate::player::PlayContext::Playlist(id) => state.known_playlist(&id)?.name,
@@ -75,7 +77,10 @@ fn QueuePanel() -> impl IntoView {
             crate::player::PlayContext::Radio { .. } => "a song radio".to_owned(),
             crate::player::PlayContext::Adhoc => return None,
         };
-        Some(format!("Playing from {}", format::truncate(&name, format::QUEUE)))
+        Some(format!(
+            "Playing from {}",
+            format::truncate(&name, format::QUEUE)
+        ))
     });
 
     let now = Signal::derive_local(move || {
