@@ -65,6 +65,17 @@ pub(crate) struct Engine<F> {
     ///
     /// The engine reads this when a session arrives to replace the one that died.
     held: Option<bool>,
+    /// The play request the pipeline works on now. Events of an earlier one are stale: a
+    /// position or an end that arrives after the next track was asked for belongs to the last.
+    /// `None` between a load and the pipeline taking it up, when every event is stale.
+    request: Option<u64>,
+    /// Whether the pipeline holds a track. After the queue ran out it holds none, and "play"
+    /// has to load one again.
+    loaded: bool,
+    /// Tracks that would not play this run. The queue goes past them.
+    unplayable: std::collections::HashSet<TrackId>,
+    /// A volume to write to disk once the slider stops moving.
+    unsaved_volume: Option<(u16, tokio::time::Instant)>,
 }
 
 impl<F: FnMut(PlaybackEvent)> Engine<F> {
@@ -88,6 +99,10 @@ impl<F: FnMut(PlaybackEvent)> Engine<F> {
             duration: Duration::ZERO,
             faults: 0,
             held: None,
+            request: None,
+            loaded: false,
+            unplayable: std::collections::HashSet::new(),
+            unsaved_volume: None,
         }
     }
 
@@ -102,6 +117,7 @@ impl<F: FnMut(PlaybackEvent)> Engine<F> {
         (self.report)(PlaybackEvent::VolumeChanged { volume });
 
         loop {
+            let save_at = self.unsaved_volume.map(|(_, at)| at);
             tokio::select! {
                 command = commands.recv() => match command {
                     Some(PlayerCommand::Shutdown) | None => break,
@@ -111,9 +127,16 @@ impl<F: FnMut(PlaybackEvent)> Engine<F> {
                     Some(event) => self.handle_event(event),
                     None => break,
                 },
+                () = async {
+                    match save_at {
+                        Some(at) => tokio::time::sleep_until(at).await,
+                        None => std::future::pending().await,
+                    }
+                } => self.save_volume(),
             }
         }
 
+        self.save_volume();
         self.player.stop();
         tracing::info!("the player engine stopped");
     }
@@ -136,12 +159,9 @@ impl<F: FnMut(PlaybackEvent)> Engine<F> {
             } => {
                 self.queue.replace(tracks, start, context);
                 match self.queue.current().cloned() {
-                    Some(track) => self.load(&track, true),
-                    None => {
-                        self.player.stop();
-                        self.playing = false;
-                        (self.report)(PlaybackEvent::Stopped);
-                    }
+                    Some(track) if self.can_play(&track) => self.load(&track, true),
+                    Some(_) => self.skip(),
+                    None => self.stop(),
                 }
                 self.report_queue();
             }
@@ -153,6 +173,13 @@ impl<F: FnMut(PlaybackEvent)> Engine<F> {
                     (self.report)(PlaybackEvent::Paused {
                         position: self.position,
                     });
+                    return;
+                }
+                // The queue ran out and the pipeline let its track go. Play the last one again.
+                if !self.loaded {
+                    if let Some(track) = self.queue.current().cloned() {
+                        self.load(&track, true);
+                    }
                     return;
                 }
                 // Say so before the pipeline agrees. Every sink drains its buffer before it
@@ -171,7 +198,12 @@ impl<F: FnMut(PlaybackEvent)> Engine<F> {
                     });
                 }
             }
-            PlayerCommand::Next => self.advance(false),
+            PlayerCommand::Next => self.skip(),
+            PlayerCommand::Stop => {
+                if self.held.is_none() {
+                    self.stop();
+                }
+            }
             PlayerCommand::Previous => {
                 // Far enough into a track, "previous" means "start this one again".
                 if self.position > RESTART_AFTER {
@@ -179,7 +211,12 @@ impl<F: FnMut(PlaybackEvent)> Engine<F> {
                     return;
                 }
                 if let Some(track) = self.queue.previous() {
-                    self.load(&track, true);
+                    if self.can_play(&track) {
+                        self.load(&track, true);
+                    } else {
+                        // Nothing to go back to that plays. Start this one again.
+                        self.player.seek(0);
+                    }
                     self.report_queue();
                 }
             }
@@ -193,7 +230,11 @@ impl<F: FnMut(PlaybackEvent)> Engine<F> {
             PlayerCommand::SetVolume(volume) => {
                 let level = (volume.clamp(0.0, 1.0) * MAX_VOLUME) as u16;
                 self.mixer.set_volume(level);
-                self.cache.save_volume(level);
+                // A drag sends many; the file is written once the slider rests.
+                self.unsaved_volume = Some((
+                    level,
+                    tokio::time::Instant::now() + Duration::from_millis(500),
+                ));
                 (self.report)(PlaybackEvent::VolumeChanged {
                     volume: volume.clamp(0.0, 1.0),
                 });
@@ -206,9 +247,25 @@ impl<F: FnMut(PlaybackEvent)> Engine<F> {
             PlayerCommand::SetRepeat(repeat) => {
                 self.queue.set_repeat(repeat);
                 (self.report)(PlaybackEvent::RepeatChanged(repeat));
+                // Repeat-all goes round, so there is always a next track.
+                self.report_queue();
             }
             PlayerCommand::PlayNext(track) => {
                 self.queue.play_next(track);
+                self.report_queue();
+            }
+            PlayerCommand::JumpTo(index) => {
+                if let Some(track) = self.queue.jump_to(index) {
+                    if self.can_play(&track) {
+                        self.load(&track, true);
+                    } else {
+                        self.skip();
+                    }
+                }
+                self.report_queue();
+            }
+            PlayerCommand::Remove(index) => {
+                self.queue.remove(index);
                 self.report_queue();
             }
             PlayerCommand::SessionReplaced(session) => self.carry_on(session.0),
@@ -238,6 +295,16 @@ impl<F: FnMut(PlaybackEvent)> Engine<F> {
 
     /// Reads what the pipeline did.
     fn handle_event(&mut self, event: PlayerEvent) {
+        if let PlayerEvent::PlayRequestIdChanged { play_request_id } = event {
+            self.request = Some(play_request_id);
+            return;
+        }
+        if let Some(id) = request_of(&event)
+            && self.request != Some(id)
+        {
+            tracing::debug!(id, current = ?self.request, "a stale player event");
+            return;
+        }
         match event {
             PlayerEvent::Playing { position_ms, .. } => {
                 self.playing = true;
@@ -278,20 +345,31 @@ impl<F: FnMut(PlaybackEvent)> Engine<F> {
             }
             PlayerEvent::TimeToPreloadNextTrack { .. } => self.preload_next(),
             PlayerEvent::Unavailable { track_id, .. } => {
+                let id = track_id.to_id().ok().map(TrackId);
+                let current = self.queue.current().map(|it| it.id.clone());
+                // The track loaded early for later failed, not the one playing. Remember it,
+                // and the queue goes past it when it comes up.
+                if let Some(id) = id.clone()
+                    && Some(&id) != current.as_ref()
+                {
+                    tracing::info!(%id, "the next track will not play; it will be skipped");
+                    self.unplayable.insert(id);
+                    return;
+                }
                 // A dead connection makes every track unavailable. Report one track only while
                 // the connection is alive.
                 if !self.session.is_invalid()
-                    && let Ok(id) = track_id.to_id()
+                    && let Some(id) = id
                 {
-                    (self.report)(PlaybackEvent::Unavailable {
-                        track_id: TrackId(id),
-                    });
+                    self.unplayable.insert(id.clone());
+                    (self.report)(PlaybackEvent::Unavailable { track_id: id });
                 }
                 // A track nobody can play must not stop the queue.
                 self.faulted();
             }
             PlayerEvent::Stopped { .. } => {
                 self.playing = false;
+                self.loaded = false;
                 if self.held.is_some() {
                     // The hold took the track out of the pipeline, and the queue keeps its place.
                     // The bar shows the track until the connection comes back.
@@ -322,7 +400,35 @@ impl<F: FnMut(PlaybackEvent)> Engine<F> {
         if self.session.is_invalid() || self.faults >= FAULTS_ALLOWED {
             self.hold();
         } else {
-            self.advance(true);
+            // Not as a track that ended: under repeat-one the track that failed comes back.
+            self.skip();
+        }
+    }
+
+    /// Whether `track` is worth handing to the pipeline. Tracks the catalogue calls unplayable
+    /// never reach it, so failures in a row point at the connection rather than the tracks.
+    fn can_play(&self, track: &Track) -> bool {
+        track.playable && !self.unplayable.contains(&track.id)
+    }
+
+    /// Moves on as a press of "next" does.
+    fn skip(&mut self) {
+        self.advance(false);
+    }
+
+    /// Stops at the end of the queue.
+    fn stop(&mut self) {
+        self.player.stop();
+        self.playing = false;
+        self.loaded = false;
+        self.position = Duration::ZERO;
+        (self.report)(PlaybackEvent::Stopped);
+    }
+
+    /// Writes the volume the slider settled on.
+    fn save_volume(&mut self) {
+        if let Some((level, _)) = self.unsaved_volume.take() {
+            self.cache.save_volume(level);
         }
     }
 
@@ -354,20 +460,31 @@ impl<F: FnMut(PlaybackEvent)> Engine<F> {
         (self.report)(PlaybackEvent::Connection(Connection::Lost));
     }
 
-    /// Moves to the next track, or stops.
+    /// Moves to the next track that will play, going past those that will not, or stops.
+    ///
+    /// Bounded by the length of the queue: a queue with nothing playable stops rather than
+    /// turning forever.
     fn advance(&mut self, automatic: bool) {
-        match self.queue.next(automatic) {
-            Some(track) => {
-                self.load(&track, true);
-                self.report_queue();
-            }
-            None => {
-                self.player.stop();
-                self.playing = false;
-                self.position = Duration::ZERO;
-                (self.report)(PlaybackEvent::Stopped);
+        let (_, len) = self.queue.position();
+        let tries = len + self.queue.upcoming(usize::MAX).len() + 1;
+        let mut automatic = automatic;
+        for _ in 0..tries {
+            match self.queue.next(automatic) {
+                Some(track) if self.can_play(&track) => {
+                    self.load(&track, true);
+                    self.report_queue();
+                    return;
+                }
+                Some(track) => {
+                    tracing::info!(name = %track.name, "going past a track that will not play");
+                    // Repeat-one would hand the same track back.
+                    automatic = false;
+                }
+                None => break,
             }
         }
+        self.stop();
+        self.report_queue();
     }
 
     /// Tells the pipeline to read the next track before it is needed.
@@ -377,7 +494,12 @@ impl<F: FnMut(PlaybackEvent)> Engine<F> {
         if self.queue.repeat() == RepeatMode::One {
             return;
         }
-        if let Some(track) = self.queue.upcoming(1).first()
+        let next = self
+            .queue
+            .upcoming(8)
+            .into_iter()
+            .find(|track| self.can_play(track));
+        if let Some(track) = next
             && let Some(uri) = track_uri(&track.id)
         {
             self.player.preload(uri);
@@ -395,8 +517,9 @@ impl<F: FnMut(PlaybackEvent)> Engine<F> {
     /// stopped, and it starts again at the position where it stopped.
     fn load_at(&mut self, track: &Track, play: bool, from: Duration) {
         let Some(uri) = track_uri(&track.id) else {
-            tracing::warn!(id = %track.id, "cannot read the track identifier");
-            self.advance(true);
+            // Marked, so the skip goes past it rather than coming back to it.
+            self.unplayable.insert(track.id.clone());
+            self.skip();
             return;
         };
 
@@ -420,6 +543,9 @@ impl<F: FnMut(PlaybackEvent)> Engine<F> {
         self.duration = track.duration;
         self.position = from;
         let millis = from.as_millis().min(u128::from(u32::MAX)) as u32;
+        // Until the pipeline names the new request, whatever it reports is about the old one.
+        self.request = None;
+        self.loaded = true;
         self.player.load(uri, play, millis);
 
         let (index, queue_len) = self.queue.position();
@@ -439,6 +565,23 @@ impl<F: FnMut(PlaybackEvent)> Engine<F> {
         (self.report)(PlaybackEvent::QueueChanged {
             upcoming: self.queue.upcoming(UPCOMING),
         });
+    }
+}
+
+/// The play request an event belongs to, for the events that name one.
+fn request_of(event: &PlayerEvent) -> Option<u64> {
+    match event {
+        PlayerEvent::Stopped { play_request_id, .. }
+        | PlayerEvent::Loading { play_request_id, .. }
+        | PlayerEvent::Playing { play_request_id, .. }
+        | PlayerEvent::Paused { play_request_id, .. }
+        | PlayerEvent::TimeToPreloadNextTrack { play_request_id, .. }
+        | PlayerEvent::EndOfTrack { play_request_id, .. }
+        | PlayerEvent::Unavailable { play_request_id, .. }
+        | PlayerEvent::PositionCorrection { play_request_id, .. }
+        | PlayerEvent::PositionChanged { play_request_id, .. }
+        | PlayerEvent::Seeked { play_request_id, .. } => Some(*play_request_id),
+        _ => None,
     }
 }
 

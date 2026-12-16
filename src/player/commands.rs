@@ -21,6 +21,8 @@ pub enum PlayerCommand {
     },
     /// Plays if paused. Pauses if playing.
     TogglePlay,
+    /// Stops, letting the track go; "play" starts it again from the top.
+    Stop,
     /// Moves to the next track.
     Next,
     /// Moves to the previous track, or back to the start of this one.
@@ -35,6 +37,10 @@ pub enum PlayerCommand {
     SetRepeat(RepeatMode),
     /// Puts a track next.
     PlayNext(Track),
+    /// Plays the track this many places into the upcoming list.
+    JumpTo(usize),
+    /// Takes the track this many places into the upcoming list out of the queue.
+    Remove(usize),
     /// A session in the place of one that died.
     SessionReplaced(Replacement),
     /// Stops the engine.
@@ -90,6 +96,10 @@ impl PlayerHandle {
         self.send(PlayerCommand::TogglePlay);
     }
 
+    pub fn stop(&self) {
+        self.send(PlayerCommand::Stop);
+    }
+
     /// Moves to the next track.
     pub fn next(&self) {
         self.send(PlayerCommand::Next);
@@ -123,6 +133,18 @@ impl PlayerHandle {
     /// Puts a track next.
     pub fn play_next(&self, track: Track) {
         self.send(PlayerCommand::PlayNext(track));
+    }
+
+    /// Plays the track `index` places into the upcoming list.
+    #[allow(dead_code, reason = "the queue panel calls it")]
+    pub fn jump_to(&self, index: usize) {
+        self.send(PlayerCommand::JumpTo(index));
+    }
+
+    /// Takes the track `index` places into the upcoming list out of the queue.
+    #[allow(dead_code, reason = "the queue panel calls it")]
+    pub fn remove(&self, index: usize) {
+        self.send(PlayerCommand::Remove(index));
     }
 
     /// Hands the pipeline a session in the place of the one that died.
