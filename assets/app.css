@@ -612,7 +612,9 @@
        follows the words rather than standing at a set distance from them. */
     .bar__now {
         flex: 1 1 0;
-        min-width: 0;
+        /* The same floor on both sides keeps the balance, and in a narrow window it is the
+           transport that gives way rather than the volume or the title. */
+        min-width: 180px;
         align-items: center;
         gap: var(--zui-space-sm);
     }
@@ -666,7 +668,7 @@
     }
     .bar__right {
         flex: 1 1 0;
-        min-width: 0;
+        min-width: 180px;
         align-items: center;
         gap: var(--zui-space-sm);
         justify-content: flex-end;
