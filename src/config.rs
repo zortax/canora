@@ -41,13 +41,28 @@ pub fn config_dir() -> Result<PathBuf, ConfigError> {
 }
 
 /// What the application remembers between runs.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     /// Which colour scheme the interface presents in.
     pub scheme: String,
     /// Which theme the interface uses.
     pub variant: String,
+    /// How much audio the cache keeps, in gibibytes, before it drops the oldest files.
+    pub audio_cache_gib: u32,
+    /// Which quality to stream, in kilobits a second: 96, 160 or 320.
+    pub bitrate: u16,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            scheme: String::new(),
+            variant: String::new(),
+            audio_cache_gib: 10,
+            bitrate: 320,
+        }
+    }
 }
 
 impl Settings {
@@ -59,6 +74,12 @@ impl Settings {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
             Err(error) => Err(error.into()),
         }
+    }
+
+    /// How many bytes of audio the cache keeps.
+    #[must_use]
+    pub fn audio_cache_bytes(&self) -> u64 {
+        u64::from(self.audio_cache_gib) * 1024 * 1024 * 1024
     }
 
     /// Write the settings to disk.

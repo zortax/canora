@@ -74,7 +74,7 @@ pub fn Root(
         Variant::from_name(&settings.variant).unwrap_or_default(),
     );
 
-    // Keep the choice for the next run.
+    // Keep the choice for the next run, and everything else the file holds as it was.
     let watching = RenderEffect::new(move |_| {
         let settings = Settings {
             scheme: match scheme.get() {
@@ -84,6 +84,7 @@ pub fn Root(
             }
             .to_owned(),
             variant: variant.get().name().to_owned(),
+            ..settings.clone()
         };
         if let Err(error) = settings.save() {
             tracing::warn!(%error, "cannot keep the settings");

@@ -50,9 +50,6 @@ pub const REDIRECT_URI: &str = "http://127.0.0.1:5588/login";
 /// means it did not.
 const DONE_PAGE: &str = include_str!("../assets/login.html");
 
-/// How much audio the cache holds before it drops the oldest files.
-const AUDIO_CACHE_BYTES: u64 = 1024 * 1024 * 1024;
-
 /// The client identifier compiled in by `build.rs`, from `.env`.
 ///
 /// Empty when the build found none. The identifier is public: the login uses PKCE and carries no
@@ -429,7 +426,13 @@ pub fn open_cache() -> Result<Cache, AuthError> {
         Some(credentials.clone()),
         Some(credentials),
         Some(audio),
-        Some(AUDIO_CACHE_BYTES),
+        // Ten gibibytes unless the settings say otherwise. A track at 320 kbps is about ten
+        // megabytes, so that is a thousand tracks that play without fetching a byte.
+        Some(
+            crate::config::Settings::load()
+                .unwrap_or_default()
+                .audio_cache_bytes(),
+        ),
     )?)
 }
 

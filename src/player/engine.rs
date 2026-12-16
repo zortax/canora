@@ -13,6 +13,7 @@ use std::time::Duration;
 use librespot_core::cache::Cache;
 use librespot_core::session::Session;
 use librespot_core::spotify_uri::SpotifyUri;
+use librespot_playback::config::Bitrate;
 use librespot_playback::mixer::Mixer;
 use librespot_playback::player::{Player, PlayerEvent};
 
@@ -484,6 +485,11 @@ pub(crate) fn build(session: Session, cache: Cache) -> Result<Pipeline, crate::p
     mixer.set_volume(volume);
 
     let config = PlayerConfig {
+        bitrate: match crate::config::Settings::load().unwrap_or_default().bitrate {
+            96 => Bitrate::Bitrate96,
+            160 => Bitrate::Bitrate160,
+            _ => Bitrate::Bitrate320,
+        },
         // Ask for the position while a track plays, so the bar follows without guessing.
         position_update_interval: Some(Duration::from_millis(500)),
         ..PlayerConfig::default()
