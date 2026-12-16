@@ -13,8 +13,8 @@ use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use sqlx::{Pool, Sqlite};
 
 use crate::models::{
-    Album, AlbumRef, ArtistRef, ImageRef, Playlist, PlaylistId, PlaylistKind, Track, TrackId,
-    UserProfile,
+    Album, AlbumRef, ArtistRef, ImageRef, Lyrics, Playlist, PlaylistId, PlaylistKind, Track,
+    TrackId, UserProfile,
 };
 
 /// The name the saved tracks are filed under.
@@ -746,6 +746,52 @@ impl Cache {
         .await;
         if let Err(error) = result {
             tracing::warn!(%error, %key, "cannot store a value");
+        }
+    }
+
+    // -- lyrics ------------------------------------------------------------------------------
+
+    /// The lyrics kept for `id`, and when Spotify was asked for them. `None` inside means Spotify
+    /// had none then; `None` outside, that it was never asked.
+    pub async fn lyrics(&self, id: &TrackId) -> Option<(Option<Lyrics>, i64)> {
+        let row = sqlx::query!(
+            "SELECT body, fetched_at FROM lyrics WHERE track_id = ?",
+            id.0
+        )
+        .fetch_optional(&self.pool)
+        .await
+        .inspect_err(|error| tracing::warn!(%error, "cannot read lyrics"))
+        .ok()
+        .flatten()?;
+        if row.body.is_empty() {
+            return Some((None, row.fetched_at));
+        }
+        match serde_json::from_str(&row.body) {
+            Ok(lyrics) => Some((Some(lyrics), row.fetched_at)),
+            // Kept in a shape this build no longer reads: as good as never asked.
+            Err(_) => None,
+        }
+    }
+
+    /// Keeps what Spotify said about `id`'s lyrics.
+    pub async fn put_lyrics(&self, id: &TrackId, lyrics: Option<&Lyrics>) {
+        let body = lyrics
+            .and_then(|it| serde_json::to_string(it).ok())
+            .unwrap_or_default();
+        let now = now();
+        let result = sqlx::query!(
+            "INSERT INTO lyrics (track_id, body, fetched_at) VALUES (?, ?, ?)
+             ON CONFLICT(track_id) DO UPDATE SET
+                body = excluded.body,
+                fetched_at = excluded.fetched_at",
+            id.0,
+            body,
+            now
+        )
+        .execute(&self.pool)
+        .await;
+        if let Err(error) = result {
+            tracing::warn!(%error, "cannot keep lyrics");
         }
     }
 

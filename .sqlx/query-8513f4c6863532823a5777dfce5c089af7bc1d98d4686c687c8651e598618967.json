@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO lyrics (track_id, body, fetched_at) VALUES (?, ?, ?)\n             ON CONFLICT(track_id) DO UPDATE SET\n                body = excluded.body,\n                fetched_at = excluded.fetched_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "8513f4c6863532823a5777dfce5c089af7bc1d98d4686c687c8651e598618967"
+}

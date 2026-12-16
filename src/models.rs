@@ -390,3 +390,32 @@ impl SearchResults {
             && self.playlists.is_empty()
     }
 }
+
+/// A track's words, as Spotify keeps them.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Lyrics {
+    /// Whether each line carries the moment it is sung at. Without that the lines are only text.
+    pub synced: bool,
+    /// Who supplied them, as a reader is shown it.
+    pub provider: String,
+    /// The lines, in the order they are sung.
+    pub lines: Vec<LyricLine>,
+}
+
+/// One line of lyrics.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct LyricLine {
+    /// When it starts, in milliseconds from the start of the track. Zero for unsynced lyrics.
+    pub start_ms: u32,
+    /// What is sung. A note sign, or nothing, marks a stretch without singing.
+    pub words: String,
+}
+
+impl LyricLine {
+    /// Whether nothing is sung here: an instrumental stretch.
+    #[must_use]
+    pub fn is_gap(&self) -> bool {
+        let words = self.words.trim();
+        words.is_empty() || words == "\u{266a}"
+    }
+}

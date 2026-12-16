@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT body, fetched_at FROM lyrics WHERE track_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "body",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "lyrics",
+            "name": "body"
+          }
+        }
+      },
+      {
+        "name": "fetched_at",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "lyrics",
+            "name": "fetched_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "85b32a64b3a8e2f2b928e1755b0b811b56ba06d949b76cb26d8c6096d8dd0229"
+}

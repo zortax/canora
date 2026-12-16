@@ -3,6 +3,7 @@
 pub mod collection;
 pub mod direct;
 pub mod http;
+pub mod lyrics;
 pub mod meta;
 pub mod radio;
 pub mod token;

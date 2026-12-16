@@ -55,6 +55,10 @@ pub struct Settings {
     pub audio_cache_gib: u32,
     /// Which quality to stream, in kilobits a second: 96, 160 or 320.
     pub bitrate: u16,
+    /// Whether the lyrics strip is open.
+    pub lyrics_open: bool,
+    /// How wide the lyrics strip is, in CSS pixels.
+    pub lyrics_width: u32,
 }
 
 impl Default for Settings {
@@ -64,6 +68,8 @@ impl Default for Settings {
             variant: String::new(),
             audio_cache_gib: 10,
             bitrate: 320,
+            lyrics_open: false,
+            lyrics_width: 360,
         }
     }
 }

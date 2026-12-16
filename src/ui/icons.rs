@@ -64,6 +64,7 @@ pub mod art {
         WINDOW_CLOSE => "window-close",
         MUSIC => "music",
         WAVE => "wave",
+        LYRICS => "lyrics",
         USER => "user",
     }
 }

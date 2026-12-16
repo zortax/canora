@@ -13,6 +13,7 @@ use crate::ui::art::ArtProps;
 use crate::ui::format;
 use crate::ui::icons::{IconProps, IconSize, art};
 use crate::ui::like::LikeButtonProps;
+use crate::ui::lyrics::LyricsButtonProps;
 use crate::ui::queue::QueueButtonProps;
 use crate::ui::router::Route;
 use crate::ui::state::ui;
@@ -215,6 +216,7 @@ pub fn PlayerBar() -> impl IntoView {
             }
 
             row(class = "bar__right") {
+                LyricsButton()
                 QueueButton()
                 Icon(svg = volume_mark, size = IconSize::Sm, label = "Volume")
                 Slider(

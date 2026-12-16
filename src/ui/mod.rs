@@ -7,6 +7,7 @@ pub mod format;
 pub mod icons;
 pub mod like;
 pub mod list;
+pub mod lyrics;
 pub mod motion;
 pub mod notify;
 pub mod pills;
@@ -78,6 +79,12 @@ pub fn Root(
         _ => ColorScheme::System,
     });
     let variant = RwSignal::new_local(Variant::from_name(&settings.variant).unwrap_or_default());
+    let lyrics = crate::ui::lyrics::LyricsPrefs {
+        open: RwSignal::new_local(settings.lyrics_open),
+        width: RwSignal::new_local(settings.lyrics_width),
+        resized: RwSignal::new_local(0),
+    };
+    provide_local_context(lyrics);
 
     // Keep the choice for the next run, and everything else the file holds as it was.
     let watching = RenderEffect::new(move |_| {
@@ -89,6 +96,8 @@ pub fn Root(
             }
             .to_owned(),
             variant: variant.get().name().to_owned(),
+            lyrics_open: lyrics.open.get(),
+            lyrics_width: lyrics.width.get(),
             ..settings.clone()
         };
         if let Err(error) = settings.save() {

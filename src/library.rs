@@ -21,7 +21,7 @@ use crate::api::radio::Radio;
 use crate::api::{ApiClient, collection, direct, meta};
 use crate::cache::{Cache, LIBRARY, ListKey};
 use crate::models::{
-    Album, AlbumId, Artist, ArtistId, Playlist, PlaylistId, PlaylistKind, Track, TrackId,
+    Album, AlbumId, Artist, ArtistId, Lyrics, Playlist, PlaylistId, PlaylistKind, Track, TrackId,
 };
 use crate::session::SessionCell;
 
@@ -53,6 +53,10 @@ const ARTIST_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// How long a station stands.
 const RADIO_AGE: Duration = Duration::from_secs(6 * 60 * 60);
+
+/// How long Spotify's word that a track has no lyrics is believed. Lyrics are added to old tracks
+/// now and then; lyrics once read are kept for good.
+const NO_LYRICS_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
 /// How soon the playlists' covers may be read from the Web API again.
 const COVERS_GAP: Duration = Duration::from_secs(10 * 60);
@@ -784,6 +788,34 @@ impl Library {
             self.cache.mark_fetched(&key, "").await;
         }
         Ok(tracks)
+    }
+}
+
+impl Library {
+    // -- lyrics ------------------------------------------------------------------------------
+
+    /// The lyrics of `id`, or `None` when Spotify has none. Read from Spotify once, then from the
+    /// cache.
+    pub async fn lyrics(self: &Arc<Self>, id: &TrackId) -> Result<Option<Lyrics>, String> {
+        if let Some((kept, at)) = self.cache.lyrics(id).await {
+            let fresh = now().saturating_sub(at)
+                < i64::try_from(NO_LYRICS_AGE.as_secs()).unwrap_or(i64::MAX);
+            if kept.is_some() || fresh {
+                return Ok(kept);
+            }
+        }
+        let this = self.clone();
+        let track = id.clone();
+        self.once(format!("lyrics:{}", id.0), async move {
+            this.ready().await;
+            let lyrics = crate::api::lyrics::read(&this.session, &track)
+                .await
+                .map_err(|it| it.to_string())?;
+            this.cache.put_lyrics(&track, lyrics.as_ref()).await;
+            Ok(())
+        })
+        .await?;
+        Ok(self.cache.lyrics(id).await.and_then(|(kept, _)| kept))
     }
 }
 
