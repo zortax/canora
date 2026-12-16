@@ -215,6 +215,13 @@ pub struct Playlist {
     pub total_tracks: u32,
     /// Which version of it was read. Send this back with an edit.
     pub snapshot_id: Option<String>,
+    /// The revision the session states for it, as hexadecimal. Empty when unknown.
+    ///
+    /// A cached copy read at the same revision is the playlist as it is now.
+    pub revision: String,
+    /// Whether this person may add and remove its tracks: their own, or one shared with them to
+    /// edit. Renaming and deleting take ownership, which [`PlaylistKind::Owned`] states.
+    pub can_edit: bool,
 }
 
 /// One row of the sidebar.

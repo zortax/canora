@@ -4,6 +4,7 @@ pub mod art;
 pub mod format;
 pub mod icons;
 pub mod like;
+pub mod list;
 pub mod motion;
 pub mod player;
 pub mod queue;

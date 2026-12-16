@@ -26,11 +26,36 @@ const LIKED: &str = "~liked";
 /// What the sidebar's own reading is filed under.
 pub const LIBRARY: &str = "~library";
 
-/// How long a cached list stands on its own.
-///
-/// Inside this, opening a list asks Spotify nothing. The button in the header is what reads a list
-/// again before then, and an edit changes the cached copy in place.
-pub const FRESH: std::time::Duration = std::time::Duration::from_secs(15 * 60);
+/// When a list was last checked and read, and the version it was read at.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ListState {
+    /// What Spotify said the list was at when it was last read. Empty when it offers nothing.
+    pub version: String,
+    /// When Spotify was last asked whether it changed, in seconds since the epoch.
+    pub checked_at: i64,
+    /// When it was last read, in seconds since the epoch. Zero for a list never read.
+    pub fetched_at: i64,
+}
+
+impl ListState {
+    /// Whether the list was checked within the last `within`.
+    #[must_use]
+    pub fn checked_within(&self, within: std::time::Duration) -> bool {
+        within_of(self.checked_at, within)
+    }
+
+    /// Whether the list was read within the last `within`.
+    #[must_use]
+    pub fn fetched_within(&self, within: std::time::Duration) -> bool {
+        within_of(self.fetched_at, within)
+    }
+}
+
+/// Whether `at` lies within the last `within`.
+fn within_of(at: i64, within: std::time::Duration) -> bool {
+    let age = now().saturating_sub(at);
+    at > 0 && age >= 0 && age < i64::try_from(within.as_secs()).unwrap_or(i64::MAX)
+}
 
 /// What stopped the cache.
 #[derive(Debug, thiserror::Error)]
@@ -87,7 +112,8 @@ impl Cache {
     pub async fn playlists(&self) -> Vec<Playlist> {
         let rows = sqlx::query!(
             r#"
-            SELECT id, name, description, kind, owner_name, total_tracks, snapshot_id, images
+            SELECT id, name, description, kind, owner_name, total_tracks, snapshot_id, images,
+                   revision, can_edit
             FROM playlist
             ORDER BY position
             "#
@@ -112,6 +138,8 @@ impl Cache {
                     images: images_from(&row.images),
                     total_tracks: row.total_tracks as u32,
                     snapshot_id: row.snapshot_id,
+                    revision: row.revision,
+                    can_edit: row.can_edit != 0,
                 })
                 .collect(),
             Err(error) => {
@@ -121,45 +149,48 @@ impl Cache {
         }
     }
 
-    /// Replaces the playlists with `playlists`.
-    pub async fn put_playlists(&self, playlists: &[Playlist]) {
+    /// Writes `playlists` in this order, keeping what each incoming one does not state.
+    ///
+    /// A playlist the rootlist describes arrives with no cover when it shows a mosaic, and with
+    /// its owner's account name rather than their display name; the cached ones stay. With
+    /// `prune`, every playlist not in `playlists` goes, with its tracks: `playlists` is then the
+    /// whole library.
+    pub async fn merge_playlists(&self, playlists: &[Playlist], prune: bool) {
         let result = async {
-            let mut tx = self.pool.begin().await?;
-            sqlx::query!("DELETE FROM playlist").execute(&mut *tx).await?;
+            let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+            if prune {
+                let keep: Vec<&str> = playlists
+                    .iter()
+                    .filter_map(|it| it.id.as_ref().map(PlaylistId::as_str))
+                    .collect();
+                let keep = serde_json::to_string(&keep).unwrap_or_else(|_| "[]".to_owned());
+                sqlx::query!(
+                    "DELETE FROM playlist_track WHERE playlist_id IN
+                       (SELECT id FROM playlist WHERE id NOT IN (SELECT value FROM json_each(?)))",
+                    keep
+                )
+                .execute(&mut *tx)
+                .await?;
+                sqlx::query!(
+                    "DELETE FROM list_state WHERE key IN
+                       (SELECT id FROM playlist WHERE id NOT IN (SELECT value FROM json_each(?)))",
+                    keep
+                )
+                .execute(&mut *tx)
+                .await?;
+                sqlx::query!(
+                    "DELETE FROM playlist WHERE id NOT IN (SELECT value FROM json_each(?))",
+                    keep
+                )
+                .execute(&mut *tx)
+                .await?;
+            }
 
             for (position, playlist) in playlists.iter().enumerate() {
                 let Some(id) = playlist.id.as_ref() else {
                     continue;
                 };
-                let id = id.as_str();
-                let (kind, owner) = match &playlist.kind {
-                    PlaylistKind::Owned => ("owned", String::new()),
-                    PlaylistKind::Followed { owner_name } => ("followed", owner_name.clone()),
-                    PlaylistKind::Liked => continue,
-                };
-                let images = images_to(&playlist.images);
-                let total = i64::from(playlist.total_tracks);
-                let position = position as i64;
-
-                sqlx::query!(
-                    r#"
-                    INSERT INTO playlist
-                        (id, name, description, kind, owner_name, total_tracks, snapshot_id,
-                         position, images)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    "#,
-                    id,
-                    playlist.name,
-                    playlist.description,
-                    kind,
-                    owner,
-                    total,
-                    playlist.snapshot_id,
-                    position,
-                    images,
-                )
-                .execute(&mut *tx)
-                .await?;
+                write_playlist(&mut tx, id, playlist, position as i64).await?;
             }
 
             tx.commit().await?;
@@ -169,9 +200,95 @@ impl Cache {
 
         if let Err(error) = result {
             tracing::warn!(%error, "cannot keep the playlists");
-            return;
         }
-        self.mark_read(LIBRARY).await;
+    }
+
+    /// Writes one playlist where it already sits, or at the end when it is new.
+    pub async fn put_playlist(&self, playlist: &Playlist) {
+        let Some(id) = playlist.id.as_ref() else {
+            return;
+        };
+        let result = async {
+            let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+            let key = id.as_str();
+            let position = sqlx::query_scalar!(
+                r#"SELECT COALESCE(
+                     (SELECT position FROM playlist WHERE id = ?),
+                     (SELECT MAX(position) + 1 FROM playlist),
+                     0) AS "position!: i64""#,
+                key
+            )
+            .fetch_one(&mut *tx)
+            .await?;
+            write_playlist(&mut tx, id, playlist, position).await?;
+            tx.commit().await?;
+            Ok::<(), sqlx::Error>(())
+        }
+        .await;
+        if let Err(error) = result {
+            tracing::warn!(%error, "cannot keep the playlist");
+        }
+    }
+
+    /// Takes the covers and owners' display names the Web API states, leaving everything else
+    /// as the rootlist put it.
+    pub async fn put_covers(&self, playlists: &[Playlist]) {
+        let result = async {
+            let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+            for playlist in playlists {
+                let Some(id) = playlist.id.as_ref() else {
+                    continue;
+                };
+                let id = id.as_str();
+                let images = images_to(&playlist.images);
+                let owner = match &playlist.kind {
+                    PlaylistKind::Followed { owner_name } => owner_name.as_str(),
+                    _ => "",
+                };
+                sqlx::query!(
+                    "UPDATE playlist SET
+                        images = CASE WHEN ? = '[]' THEN images ELSE ? END,
+                        owner_name = CASE WHEN ? = '' THEN owner_name ELSE ? END
+                     WHERE id = ?",
+                    images,
+                    images,
+                    owner,
+                    owner,
+                    id
+                )
+                .execute(&mut *tx)
+                .await?;
+            }
+            tx.commit().await?;
+            Ok::<(), sqlx::Error>(())
+        }
+        .await;
+        if let Err(error) = result {
+            tracing::warn!(%error, "cannot keep the covers");
+        }
+    }
+
+    /// Forgets one playlist and its tracks.
+    pub async fn remove_playlist(&self, id: &PlaylistId) {
+        let key = id.as_str();
+        let result = async {
+            let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+            sqlx::query!("DELETE FROM playlist_track WHERE playlist_id = ?", key)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query!("DELETE FROM list_state WHERE key = ?", key)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query!("DELETE FROM playlist WHERE id = ?", key)
+                .execute(&mut *tx)
+                .await?;
+            tx.commit().await?;
+            Ok::<(), sqlx::Error>(())
+        }
+        .await;
+        if let Err(error) = result {
+            tracing::warn!(%error, "cannot forget the playlist");
+        }
     }
 
     // -- how the library is arranged -----------------------------------------------------------
@@ -224,7 +341,7 @@ impl Cache {
         use crate::api::direct::Entry;
 
         let result = async {
-            let mut tx = self.pool.begin().await?;
+            let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
             sqlx::query!("DELETE FROM library_entry")
                 .execute(&mut *tx)
                 .await?;
@@ -291,6 +408,9 @@ impl Cache {
 
     /// The tracks of one list, in order.
     pub async fn tracks(&self, list: &ListKey) -> Vec<Track> {
+        if *list == ListKey::Liked {
+            return self.liked_tracks().await;
+        }
         let key = list.as_str();
         let rows = sqlx::query!(
             r#"
@@ -335,7 +455,7 @@ impl Cache {
     pub async fn put_tracks(&self, list: &ListKey, tracks: &[Track]) {
         let key = list.as_str();
         let result = async {
-            let mut tx = self.pool.begin().await?;
+            let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
             sqlx::query!("DELETE FROM playlist_track WHERE playlist_id = ?", key)
                 .execute(&mut *tx)
                 .await?;
@@ -354,16 +474,6 @@ impl Cache {
                 .execute(&mut *tx)
                 .await?;
             }
-
-            let now = now();
-            sqlx::query!(
-                "INSERT INTO synced (what, at) VALUES (?, ?)
-                 ON CONFLICT(what) DO UPDATE SET at = excluded.at",
-                key,
-                now
-            )
-            .execute(&mut *tx)
-            .await?;
 
             tx.commit().await?;
             Ok::<(), sqlx::Error>(())
@@ -499,7 +609,7 @@ impl Cache {
     /// next list holding it costs nothing.
     pub async fn put_known_tracks(&self, tracks: &[Track]) {
         let result = async {
-            let mut tx = self.pool.begin().await?;
+            let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
             for track in tracks {
                 write_track(&mut tx, track).await?;
             }
@@ -513,66 +623,137 @@ impl Cache {
         }
     }
 
-    /// Whether the cached copy of `list` is young enough to show on its own.
-    ///
-    /// A view that gets `true` shows the cache and asks Spotify nothing. This is what keeps a
-    /// playlist Spotify makes affordable: the Web API refuses those, so the session gives the
-    /// track identifiers and every track is then a request of its own. Reading one twice in a
-    /// minute is what puts the account over its rate limit.
-    pub async fn is_fresh(&self, list: &ListKey, within: std::time::Duration) -> bool {
-        self.read_within(&list.as_str(), within).await
-    }
 
-    /// Whether whatever is filed under `what` was read recently.
-    pub async fn read_within(&self, what: &str, within: std::time::Duration) -> bool {
-        let key = what;
-        let row = sqlx::query!("SELECT at FROM synced WHERE what = ?", key)
-            .fetch_optional(&self.pool)
-            .await;
+    /// The saved tracks whose details are known, most recently saved first.
+    async fn liked_tracks(&self) -> Vec<Track> {
+        let rows = sqlx::query!(
+            r#"
+            SELECT t.id, t.name, t.artists, t.album_id, t.album_name, t.album_images,
+                   t.duration_ms, t.explicit, t.playable, t.track_number
+            FROM saved_track s
+            JOIN track t ON t.id = s.track_id
+            ORDER BY s.added_at DESC, s.track_id
+            "#
+        )
+        .fetch_all(&self.pool)
+        .await;
 
-        match row {
-            Ok(Some(row)) => {
-                let age = now().saturating_sub(row.at);
-                age >= 0 && age < i64::try_from(within.as_secs()).unwrap_or(i64::MAX)
-            }
-            Ok(None) => false,
+        match rows {
+            Ok(rows) => rows
+                .into_iter()
+                .map(|row| Track {
+                    id: TrackId(row.id),
+                    name: row.name,
+                    artists: artists_from(&row.artists),
+                    album: row.album_id.map(|id| AlbumRef {
+                        id: crate::models::AlbumId(id),
+                        name: row.album_name,
+                        images: images_from(&row.album_images),
+                    }),
+                    duration: std::time::Duration::from_millis(row.duration_ms as u64),
+                    explicit: row.explicit != 0,
+                    playable: row.playable != 0,
+                    track_number: row.track_number as u32,
+                })
+                .collect(),
             Err(error) => {
-                tracing::warn!(%error, "cannot read when the list was last read");
-                false
+                tracing::warn!(%error, "cannot read the saved tracks from the cache");
+                Vec::new()
             }
         }
     }
 
-    /// Records that whatever is filed under `what` was just read.
-    pub async fn mark_read(&self, what: &str) {
+    // -- freshness ---------------------------------------------------------------------------
+
+    /// When `key` was last checked and read.
+    pub async fn list_state(&self, key: &str) -> ListState {
+        let row = sqlx::query!(
+            "SELECT version, checked_at, fetched_at FROM list_state WHERE key = ?",
+            key
+        )
+        .fetch_optional(&self.pool)
+        .await;
+        match row {
+            Ok(Some(row)) => ListState {
+                version: row.version,
+                checked_at: row.checked_at,
+                fetched_at: row.fetched_at,
+            },
+            Ok(None) => ListState::default(),
+            Err(error) => {
+                tracing::warn!(%error, %key, "cannot read when the list was last read");
+                ListState::default()
+            }
+        }
+    }
+
+    /// Records that Spotify was asked about `key` and said nothing changed.
+    pub async fn mark_checked(&self, key: &str) {
         let now = now();
         let result = sqlx::query!(
-            "INSERT INTO synced (what, at) VALUES (?, ?)
-             ON CONFLICT(what) DO UPDATE SET at = excluded.at",
-            what,
+            "INSERT INTO list_state (key, checked_at) VALUES (?, ?)
+             ON CONFLICT(key) DO UPDATE SET checked_at = excluded.checked_at",
+            key,
             now
         )
         .execute(&self.pool)
         .await;
         if let Err(error) = result {
-            tracing::warn!(%error, %what, "cannot record the reading");
+            tracing::warn!(%error, %key, "cannot record the check");
         }
     }
 
-    /// Marks every list as due to be read again.
-    ///
-    /// The button in the header calls this, so a sync means what it says whatever the cache holds.
-    pub async fn stale(&self) {
-        if let Err(error) = sqlx::query!("DELETE FROM synced").execute(&self.pool).await {
-            tracing::warn!(%error, "cannot mark the cache as due");
+    /// Records that `key` was read at `version`.
+    pub async fn mark_fetched(&self, key: &str, version: &str) {
+        let now = now();
+        let result = sqlx::query!(
+            "INSERT INTO list_state (key, version, checked_at, fetched_at) VALUES (?, ?, ?, ?)
+             ON CONFLICT(key) DO UPDATE SET
+                version = excluded.version,
+                checked_at = excluded.checked_at,
+                fetched_at = excluded.fetched_at",
+            key,
+            version,
+            now,
+            now
+        )
+        .execute(&self.pool)
+        .await;
+        if let Err(error) = result {
+            tracing::warn!(%error, %key, "cannot record the reading");
+        }
+    }
+
+    /// One stored value, such as the saved tracks' sync token.
+    pub async fn value(&self, key: &str) -> Option<String> {
+        sqlx::query_scalar!("SELECT value FROM kv WHERE key = ?", key)
+            .fetch_optional(&self.pool)
+            .await
+            .inspect_err(|error| tracing::warn!(%error, %key, "cannot read a stored value"))
+            .ok()
+            .flatten()
+    }
+
+    /// Stores one value.
+    pub async fn set_value(&self, key: &str, value: &str) {
+        let result = sqlx::query!(
+            "INSERT INTO kv (key, value) VALUES (?, ?)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            key,
+            value
+        )
+        .execute(&self.pool)
+        .await;
+        if let Err(error) = result {
+            tracing::warn!(%error, %key, "cannot store a value");
         }
     }
 
     // -- saved tracks ------------------------------------------------------------------------
 
-    /// Which tracks are saved.
+    /// Every saved track, most recently saved first.
     pub async fn saved(&self) -> Vec<TrackId> {
-        match sqlx::query!("SELECT track_id FROM saved_track")
+        match sqlx::query!("SELECT track_id FROM saved_track ORDER BY added_at DESC, track_id")
             .fetch_all(&self.pool)
             .await
         {
@@ -584,13 +765,34 @@ impl Cache {
         }
     }
 
-    /// Records that a track is saved, or is not.
+    /// The saved tracks whose details have not been read yet.
+    pub async fn saved_unknown(&self) -> Vec<TrackId> {
+        match sqlx::query!(
+            "SELECT s.track_id FROM saved_track s
+             LEFT JOIN track t ON t.id = s.track_id
+             WHERE t.id IS NULL"
+        )
+        .fetch_all(&self.pool)
+        .await
+        {
+            Ok(rows) => rows.into_iter().map(|row| TrackId(row.track_id)).collect(),
+            Err(error) => {
+                tracing::warn!(%error, "cannot read which saved tracks lack details");
+                Vec::new()
+            }
+        }
+    }
+
+    /// Records one track as saved now, or as no longer saved.
     pub async fn set_saved(&self, id: &TrackId, saved: bool) {
         let key = id.as_str();
+        let now = now();
         let result = if saved {
             sqlx::query!(
-                "INSERT INTO saved_track (track_id) VALUES (?) ON CONFLICT DO NOTHING",
-                key
+                "INSERT INTO saved_track (track_id, added_at) VALUES (?, ?)
+                 ON CONFLICT DO NOTHING",
+                key,
+                now
             )
             .execute(&self.pool)
             .await
@@ -604,22 +806,30 @@ impl Cache {
         }
     }
 
-    /// Replaces the saved tracks with `tracks`.
+    /// Applies a change to the saved tracks: `added` with when each was saved, and `removed`.
     ///
-    /// The tracks themselves are written first, because a saved row names one.
-    pub async fn put_saved(&self, tracks: &[Track]) {
-        self.put_tracks(&ListKey::Liked, tracks).await;
-
+    /// With `whole`, `added` is every saved track and anything else is dropped.
+    pub async fn apply_saved(&self, added: &[(TrackId, i64)], removed: &[TrackId], whole: bool) {
         let result = async {
-            let mut tx = self.pool.begin().await?;
-            sqlx::query!("DELETE FROM saved_track")
-                .execute(&mut *tx)
-                .await?;
-            for track in tracks {
-                let id = track.id.as_str();
+            let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+            if whole {
+                sqlx::query!("DELETE FROM saved_track")
+                    .execute(&mut *tx)
+                    .await?;
+            }
+            for id in removed {
+                let id = id.as_str();
+                sqlx::query!("DELETE FROM saved_track WHERE track_id = ?", id)
+                    .execute(&mut *tx)
+                    .await?;
+            }
+            for (id, at) in added {
+                let id = id.as_str();
                 sqlx::query!(
-                    "INSERT INTO saved_track (track_id) VALUES (?) ON CONFLICT DO NOTHING",
-                    id
+                    "INSERT INTO saved_track (track_id, added_at) VALUES (?, ?)
+                     ON CONFLICT(track_id) DO UPDATE SET added_at = excluded.added_at",
+                    id,
+                    at
                 )
                 .execute(&mut *tx)
                 .await?;
@@ -628,17 +838,256 @@ impl Cache {
             Ok::<(), sqlx::Error>(())
         }
         .await;
-
         if let Err(error) = result {
             tracing::warn!(%error, "cannot keep the saved tracks");
         }
     }
 
-    /// Writes one album's tracks, so an album page opens from the cache.
-    pub async fn put_album(&self, album: &Album, tracks: &[Track]) {
-        self.put_tracks(&ListKey::Album(album.id.0.clone()), tracks)
-            .await;
+    // -- albums and artists ------------------------------------------------------------------
+
+    /// One album and its tracks, when it was read before.
+    pub async fn album(&self, id: &crate::models::AlbumId) -> Option<(Album, Vec<Track>)> {
+        let key = id.as_str();
+        let row = sqlx::query!(
+            "SELECT id, name, artists, images, year, kind, total_tracks FROM album WHERE id = ?",
+            key
+        )
+        .fetch_optional(&self.pool)
+        .await
+        .inspect_err(|error| tracing::warn!(%error, "cannot read the album from the cache"))
+        .ok()??;
+        let album = Album {
+            id: crate::models::AlbumId(row.id),
+            name: row.name,
+            artists: artists_from(&row.artists),
+            images: images_from(&row.images),
+            year: row.year.and_then(|year| u16::try_from(year).ok()),
+            total_tracks: u32::try_from(row.total_tracks).unwrap_or_default(),
+            kind: kind_from(&row.kind),
+        };
+        let list = ListKey::Album(id.0.clone());
+        // An album recorded only as an artist's release has no tracks kept yet.
+        if self.list_state(&list.as_str()).await.fetched_at == 0 {
+            return None;
+        }
+        let tracks = self.tracks(&list).await;
+        Some((album, tracks))
     }
+
+    /// Keeps one album and its tracks.
+    pub async fn put_album(&self, album: &Album, tracks: &[Track]) {
+        self.put_albums(std::slice::from_ref(album)).await;
+        let list = ListKey::Album(album.id.0.clone());
+        self.put_tracks(&list, tracks).await;
+        self.mark_fetched(&list.as_str(), "").await;
+    }
+
+    /// Keeps the albums, without their tracks.
+    pub async fn put_albums(&self, albums: &[Album]) {
+        let result = async {
+            let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+            for album in albums {
+                write_album(&mut tx, album).await?;
+            }
+            tx.commit().await?;
+            Ok::<(), sqlx::Error>(())
+        }
+        .await;
+        if let Err(error) = result {
+            tracing::warn!(%error, "cannot keep the albums");
+        }
+    }
+
+    /// One artist, their releases and their most played tracks, when they were read before.
+    pub async fn artist(
+        &self,
+        id: &crate::models::ArtistId,
+    ) -> Option<(crate::models::Artist, Vec<Album>, Vec<Track>)> {
+        let key = id.as_str();
+        let row = sqlx::query!("SELECT id, name, images FROM artist WHERE id = ?", key)
+            .fetch_optional(&self.pool)
+            .await
+            .inspect_err(|error| tracing::warn!(%error, "cannot read the artist from the cache"))
+            .ok()??;
+        let artist = crate::models::Artist {
+            id: crate::models::ArtistId(row.id),
+            name: row.name,
+            images: images_from(&row.images),
+            genres: Vec::new(),
+            followers: None,
+        };
+        let releases = sqlx::query!(
+            "SELECT a.id, a.name, a.artists, a.images, a.year, a.kind, a.total_tracks
+             FROM artist_release r JOIN album a ON a.id = r.album_id
+             WHERE r.artist_id = ?
+             ORDER BY r.position",
+            key
+        )
+        .fetch_all(&self.pool)
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .map(|row| Album {
+            id: crate::models::AlbumId(row.id),
+            name: row.name,
+            artists: artists_from(&row.artists),
+            images: images_from(&row.images),
+            year: row.year.and_then(|year| u16::try_from(year).ok()),
+            total_tracks: u32::try_from(row.total_tracks).unwrap_or_default(),
+            kind: kind_from(&row.kind),
+        })
+        .collect();
+        let top = self.tracks(&ListKey::Artist(id.0.clone())).await;
+        Some((artist, releases, top))
+    }
+
+    /// Keeps one artist with their releases, which must be kept already, and top tracks.
+    pub async fn put_artist(
+        &self,
+        artist: &crate::models::Artist,
+        releases: &[crate::models::AlbumId],
+        top: &[Track],
+    ) {
+        let result = async {
+            let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+            let id = artist.id.as_str();
+            let images = images_to(&artist.images);
+            sqlx::query!(
+                "INSERT INTO artist (id, name, images) VALUES (?, ?, ?)
+                 ON CONFLICT(id) DO UPDATE SET name = excluded.name, images = excluded.images",
+                id,
+                artist.name,
+                images
+            )
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query!("DELETE FROM artist_release WHERE artist_id = ?", id)
+                .execute(&mut *tx)
+                .await?;
+            for (position, album) in releases.iter().enumerate() {
+                let album = album.as_str();
+                let position = position as i64;
+                sqlx::query!(
+                    "INSERT INTO artist_release (artist_id, position, album_id) VALUES (?, ?, ?)",
+                    id,
+                    position,
+                    album
+                )
+                .execute(&mut *tx)
+                .await?;
+            }
+            tx.commit().await?;
+            Ok::<(), sqlx::Error>(())
+        }
+        .await;
+        if let Err(error) = result {
+            tracing::warn!(%error, "cannot keep the artist");
+            return;
+        }
+        let list = ListKey::Artist(artist.id.0.clone());
+        self.put_tracks(&list, top).await;
+        self.mark_fetched(&list.as_str(), "").await;
+    }
+
+}
+
+/// Writes one album's own details.
+async fn write_album(
+    tx: &mut sqlx::Transaction<'_, Sqlite>,
+    album: &Album,
+) -> Result<(), sqlx::Error> {
+    let id = album.id.as_str();
+    let artists = artists_to(&album.artists);
+    let images = images_to(&album.images);
+    let year = album.year.map(i64::from);
+    let kind = match album.kind {
+        crate::models::AlbumKind::Album => "album",
+        crate::models::AlbumKind::Single => "single",
+        crate::models::AlbumKind::Compilation => "compilation",
+    };
+    let total = i64::from(album.total_tracks);
+    sqlx::query!(
+        "INSERT INTO album (id, name, artists, images, year, kind, total_tracks)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+            name = excluded.name, artists = excluded.artists, images = excluded.images,
+            year = excluded.year, kind = excluded.kind, total_tracks = excluded.total_tracks",
+        id,
+        album.name,
+        artists,
+        images,
+        year,
+        kind,
+        total
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// The kind of album a stored word names.
+fn kind_from(kind: &str) -> crate::models::AlbumKind {
+    match kind {
+        "single" => crate::models::AlbumKind::Single,
+        "compilation" => crate::models::AlbumKind::Compilation,
+        _ => crate::models::AlbumKind::Album,
+    }
+}
+
+/// Writes one playlist at `position`, keeping the cached cover and owner name when the incoming
+/// copy states none.
+async fn write_playlist(
+    tx: &mut sqlx::Transaction<'_, Sqlite>,
+    id: &PlaylistId,
+    playlist: &Playlist,
+    position: i64,
+) -> Result<(), sqlx::Error> {
+    let id = id.as_str();
+    let (kind, owner) = match &playlist.kind {
+        PlaylistKind::Owned => ("owned", String::new()),
+        PlaylistKind::Followed { owner_name } => ("followed", owner_name.clone()),
+        PlaylistKind::Liked => return Ok(()),
+    };
+    let images = images_to(&playlist.images);
+    let total = i64::from(playlist.total_tracks);
+    let can_edit = i64::from(playlist.can_edit);
+
+    sqlx::query!(
+        r#"
+        INSERT INTO playlist
+            (id, name, description, kind, owner_name, total_tracks, snapshot_id, position, images,
+             revision, can_edit)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+            name = excluded.name,
+            description = CASE WHEN excluded.description = '' THEN playlist.description
+                               ELSE excluded.description END,
+            kind = excluded.kind,
+            owner_name = CASE WHEN playlist.owner_name <> '' AND excluded.owner_name <> 'Spotify'
+                              THEN playlist.owner_name ELSE excluded.owner_name END,
+            total_tracks = excluded.total_tracks,
+            snapshot_id = COALESCE(excluded.snapshot_id, playlist.snapshot_id),
+            position = excluded.position,
+            images = CASE WHEN excluded.images = '[]' THEN playlist.images ELSE excluded.images END,
+            revision = CASE WHEN excluded.revision = '' THEN playlist.revision
+                            ELSE excluded.revision END,
+            can_edit = excluded.can_edit
+        "#,
+        id,
+        playlist.name,
+        playlist.description,
+        kind,
+        owner,
+        total,
+        playlist.snapshot_id,
+        position,
+        images,
+        playlist.revision,
+        can_edit,
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }
 
 /// Writes one track, replacing what was known about it.
@@ -706,6 +1155,10 @@ pub enum ListKey {
     Playlist(String),
     /// One album.
     Album(String),
+    /// An artist's most played tracks.
+    Artist(String),
+    /// The station built around one track.
+    Radio(String),
 }
 
 impl ListKey {
@@ -716,6 +1169,8 @@ impl ListKey {
             Self::Liked => LIKED.to_owned(),
             Self::Playlist(id) => id.clone(),
             Self::Album(id) => format!("album:{id}"),
+            Self::Artist(id) => format!("artist:{id}"),
+            Self::Radio(id) => format!("radio:{id}"),
         }
     }
 }
@@ -847,6 +1302,8 @@ mod tests {
                 images: Vec::new(),
                 total_tracks: 3,
                 snapshot_id: Some("s".to_owned()),
+                revision: "r1".to_owned(),
+                can_edit: true,
             },
             Playlist {
                 id: Some(PlaylistId("two".to_owned())),
@@ -858,16 +1315,30 @@ mod tests {
                 images: Vec::new(),
                 total_tracks: 0,
                 snapshot_id: None,
+                revision: String::new(),
+                can_edit: false,
             },
         ];
 
-        cache.put_playlists(&playlists).await;
+        cache.merge_playlists(&playlists, true).await;
         let read = cache.playlists().await;
 
         assert_eq!(read.len(), 2);
         assert_eq!(read[0].name, "One");
         assert!(read[0].kind.is_editable());
         assert!(!read[1].kind.is_editable(), "a followed playlist stays read-only");
+
+        // A later reading with no cover and without the second playlist keeps the first one's
+        // revision and drops the second.
+        let mut again = playlists[0].clone();
+        again.images = Vec::new();
+        again.revision = String::new();
+        cache
+            .merge_playlists(std::slice::from_ref(&again), true)
+            .await;
+        let read = cache.playlists().await;
+        assert_eq!(read.len(), 1);
+        assert_eq!(read[0].revision, "r1");
     }
 
     #[tokio::test]
@@ -904,8 +1375,18 @@ mod tests {
     #[tokio::test]
     async fn remembers_which_tracks_are_saved() {
         let (cache, _dir) = open().await;
-        cache.put_saved(&[track("a"), track("b")]).await;
-        assert_eq!(cache.saved().await.len(), 2);
+        cache
+            .apply_saved(
+                &[(TrackId("a".to_owned()), 1), (TrackId("b".to_owned()), 2)],
+                &[],
+                true,
+            )
+            .await;
+        assert_eq!(
+            cache.saved().await,
+            vec![TrackId("b".to_owned()), TrackId("a".to_owned())],
+            "the most recently saved comes first"
+        );
 
         cache.set_saved(&TrackId("a".to_owned()), false).await;
         let saved = cache.saved().await;

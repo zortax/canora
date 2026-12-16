@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO album (id, name, artists, images, year, kind, total_tracks)\n         VALUES (?, ?, ?, ?, ?, ?, ?)\n         ON CONFLICT(id) DO UPDATE SET\n            name = excluded.name, artists = excluded.artists, images = excluded.images,\n            year = excluded.year, kind = excluded.kind, total_tracks = excluded.total_tracks",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": []
+  },
+  "hash": "26a52161d989bbfc52ffa3baea693e92650b1525492f25fb53d02f9b8521d0fc"
+}

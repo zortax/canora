@@ -41,8 +41,10 @@ pub fn Shell(
     let context = ui();
     let state = context.state;
 
-    // The window draws on the cache at once, and reads Spotify when the session arrives.
+    // The window draws on the cache at once, follows what the library reads from then on, and
+    // asks Spotify what changed each time the session comes up.
     state.show_cached(&context.services);
+    state.follow(&context.services);
     let services = context.services.clone();
     let linking = RenderEffect::new(move |_| {
         if state.link.get() == crate::ui::state::Link::Live {

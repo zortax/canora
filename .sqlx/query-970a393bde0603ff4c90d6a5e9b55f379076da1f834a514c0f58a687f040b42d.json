@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM playlist_track WHERE playlist_id IN\n                       (SELECT id FROM playlist WHERE id NOT IN (SELECT value FROM json_each(?)))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "970a393bde0603ff4c90d6a5e9b55f379076da1f834a514c0f58a687f040b42d"
+}

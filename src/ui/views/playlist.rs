@@ -3,8 +3,6 @@
 //! A playlist somebody else owns, such as Discover Weekly, is read here and edited nowhere: the
 //! menu that renames and deletes is shown only for a playlist this person owns.
 
-use std::rc::Rc;
-
 use zgui::prelude::*;
 use zgui::reactive::RwSignal;
 use zgui::{component, view};
@@ -28,75 +26,39 @@ pub fn PlaylistView(
     id: PlaylistId,
 ) -> impl IntoView {
     let app = ui();
-    let tracks = app.state.tracks;
-    tracks.set(Rc::new(Vec::new()));
-    let playlist = RwSignal::new_local(Option::<Playlist>::None);
-    let loading = RwSignal::new_local(true);
+    let library = app.services.library.clone();
+    let list = {
+        let id = id.clone();
+        crate::ui::list::follow(crate::cache::ListKey::Playlist(id.0.clone()), move |why| {
+            let library = library.clone();
+            let id = id.clone();
+            async move { library.sync_playlist(id, why).await }
+        })
+    };
+    let tracks = list.tracks;
+    let loading = list.loading;
 
-    {
+    // The name and the cover follow the sidebar, so a rename shows here too. A playlist the
+    // sidebar does not hold, opened from search, is read once on its own.
+    let stray = RwSignal::new_local(Option::<Playlist>::None);
+    let playlist = {
+        let id = id.clone();
+        let state = app.state;
+        Signal::derive_local(move || {
+            state
+                .playlists
+                .with(|all| all.iter().find(|it| it.id.as_ref() == Some(&id)).cloned())
+                .or_else(|| stray.get())
+        })
+    };
+    if app.state.known_playlist(&id).is_none() {
         let app = app.clone();
         let id = id.clone();
-        // Owned by this view, so leaving the playlist stops the reading. A detached read carried
-        // on against a page nobody was looking at any more.
         spawn_local(async move {
-            // The name and the cover come first, so the header fills before the tracks arrive.
-            // A playlist the sidebar already knows fills it with no request at all.
-            match app.state.known_playlist(&id) {
-                Some(found) => playlist.set(Some(found)),
-                None => match app.services.api.playlist(&id).await {
-                    Ok(found) => playlist.set(Some(found)),
-                    Err(error) => tracing::warn!(%error, %id, "cannot read the playlist"),
-                },
+            match app.services.api.playlist(&id).await {
+                Ok(found) => stray.set(Some(found)),
+                Err(error) => tracing::warn!(%error, %id, "cannot read the playlist"),
             }
-
-            // Show what the cache holds while the pages arrive.
-            let key = crate::cache::ListKey::Playlist(id.0.clone());
-            let cached = app.services.cache.tracks(&key).await;
-            let fresh = !cached.is_empty()
-                && app.services.cache.is_fresh(&key, crate::cache::FRESH).await;
-            if !cached.is_empty() {
-                tracks.set(Rc::new(cached.clone()));
-                loading.set(false);
-            }
-            // A recent copy is the whole answer. Reading it again costs one request per track for
-            // a playlist Spotify makes.
-            if fresh {
-                app.state.load_liked_for(&app.services, &cached);
-                return;
-            }
-
-            let mut all = Vec::new();
-            let mut offset = 0_u32;
-            let mut whole = true;
-            loop {
-                match app.services.api.playlist_tracks(&id, offset).await {
-                    Ok(page) => {
-                        let more = page.has_more();
-                        whole &= page.whole;
-                        offset = page.next_offset();
-                        all.extend(page.items);
-                        tracks.set(Rc::new(all.clone()));
-                        if !more {
-                            break;
-                        }
-                    }
-                    Err(error) => {
-                        tracing::warn!(%error, %id, "cannot read the tracks");
-                        whole = false;
-                        break;
-                    }
-                }
-            }
-            loading.set(false);
-            // Only a whole reading replaces what is kept. A read that stopped part way — a rate
-            // limit, a dropped connection — would otherwise put a short list in the cache and
-            // mark it fresh, and the view would show that short list for as long as it stands.
-            if whole {
-                app.services.cache.put_tracks(&key, &all).await;
-            } else if !cached.is_empty() {
-                tracks.set(Rc::new(cached.clone()));
-            }
-            app.state.load_liked_for(&app.services, &all);
         });
     }
 
@@ -190,7 +152,7 @@ fn PlaylistMenu(
     /// Which playlist.
     id: PlaylistId,
     /// What is known about it.
-    playlist: RwSignal<Option<Playlist>, zgui::reactive::LocalStorage>,
+    playlist: Signal<Option<Playlist>, zgui::reactive::LocalStorage>,
 ) -> impl IntoView {
     let which = RwSignal::new_local(id);
     let renaming = RwSignal::new_local(false);
@@ -212,15 +174,23 @@ fn PlaylistMenu(
         let app = ui();
         // Show the new name at once, and put the old one back if Spotify refuses.
         let previous = playlist.with_untracked(|it| it.as_ref().map(|it| it.name.clone()));
-        set_name(playlist, app.state, &id, &wanted);
+        set_name(app.state, &id, &wanted);
 
-        let api = app.services.api.clone();
+        let services = app.services.clone();
         let state = app.state;
         zgui::reactive::spawn_detached(async move {
-            if let Err(error) = api.rename_playlist(&id, &wanted).await {
-                tracing::warn!(%error, %id, "cannot rename the playlist");
-                if let Some(previous) = previous {
-                    set_name(playlist, state, &id, &previous);
+            match services.api.rename_playlist(&id, &wanted).await {
+                // Keep the new name, so the next start shows it before the rootlist is read.
+                Ok(_) => {
+                    if let Some(found) = state.known_playlist(&id) {
+                        services.cache.put_playlist(&found).await;
+                    }
+                }
+                Err(error) => {
+                    tracing::warn!(%error, %id, "cannot rename the playlist");
+                    if let Some(previous) = previous {
+                        set_name(state, &id, &previous);
+                    }
                 }
             }
         });
@@ -229,12 +199,13 @@ fn PlaylistMenu(
     let delete = move |()| {
         let id = which.get_untracked();
         let app = ui();
-        let api = app.services.api.clone();
+        let services = app.services.clone();
         let state = app.state;
         let router = app.router;
         zgui::reactive::spawn_detached(async move {
-            match api.unfollow_playlist(&id).await {
+            match services.api.unfollow_playlist(&id).await {
                 Ok(()) => {
+                    services.cache.remove_playlist(&id).await;
                     state
                         .playlists
                         .update(|playlists| playlists.retain(|it| it.id.as_ref() != Some(&id)));
@@ -289,18 +260,8 @@ fn PlaylistMenu(
     }
 }
 
-/// Writes a playlist name in both places the interface shows it.
-fn set_name(
-    playlist: RwSignal<Option<Playlist>, zgui::reactive::LocalStorage>,
-    state: crate::ui::state::AppState,
-    id: &PlaylistId,
-    name: &str,
-) {
-    playlist.update(|it| {
-        if let Some(it) = it {
-            it.name = name.to_owned();
-        }
-    });
+/// Writes a playlist name where the sidebar and the header read it.
+fn set_name(state: crate::ui::state::AppState, id: &PlaylistId, name: &str) {
     state.playlists.update(|playlists| {
         if let Some(found) = playlists.iter_mut().find(|it| it.id.as_ref() == Some(id)) {
             found.name = name.to_owned();

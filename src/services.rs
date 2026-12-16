@@ -37,16 +37,14 @@ pub enum StartError {
 pub struct Services {
     /// Reads and edits the account.
     pub api: Arc<ApiClient>,
-    /// Builds a station around a track.
-    pub radio: Arc<Radio>,
     /// Plays audio.
     pub player: PlayerHandle,
     /// Holds album art.
     pub images: Arc<ImageCache>,
     /// The library, as it was last read.
     pub cache: Arc<Cache>,
-    /// The streaming session, for what the Web API does not carry.
-    pub session: crate::session::SessionCell,
+    /// The library, kept locally and read again only when it changed.
+    pub library: Arc<crate::library::Library>,
     /// What a login needs, for connecting behind the window.
     pub standby: Arc<crate::auth::Standby>,
 }
@@ -76,6 +74,7 @@ impl Services {
         }
         let me = self.api.me().await?.clone();
         self.cache.put_profile(&me).await;
+        self.library.set_live(true);
         Ok(me)
     }
 
@@ -92,10 +91,7 @@ impl Services {
         Ok(())
     }
 
-    /// How the account arranges its playlists.
-    pub async fn rootlist(&self) -> Vec<crate::api::direct::Entry> {
-        crate::api::direct::tree(&self.session.get()).await
-    }
+
 }
 
 /// Builds everything the interface uses. Touches no network.
@@ -152,13 +148,15 @@ pub async fn start(
     // The client reads tracks from here before it asks Spotify for them.
     api.with_cache(cache.clone());
 
+    let library =
+        crate::library::Library::new(standby.session.clone(), api.clone(), cache.clone(), radio);
+
     let services = Services {
         api,
-        radio,
         player,
         images,
         cache,
-        session: standby.session.clone(),
+        library,
         standby,
     };
 

@@ -34,9 +34,13 @@ pub fn RadioView(
         let app = app.clone();
         let seed = seed.clone();
         spawn_local(async move {
-            match app.services.radio.for_track(&app.services.api, &seed).await {
+            match app
+                .services
+                .library
+                .radio(&seed, crate::library::Why::Open)
+                .await
+            {
                 Ok(found) => {
-                    app.state.load_liked_for(&app.services, &found);
                     about.set(found.first().cloned());
                     tracks.set(Rc::new(found));
                 }

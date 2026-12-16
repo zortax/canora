@@ -2,7 +2,9 @@
 
 pub mod http;
 pub mod radio;
+pub mod collection;
 pub mod direct;
+pub mod meta;
 pub mod token;
 pub mod wire;
 
@@ -98,13 +100,7 @@ pub enum ApiError {
 }
 
 impl ApiError {
-    /// Whether this is Spotify refusing an edit, rather than a fault.
-    ///
-    /// A read-only playlist answers this way. The interface says so and carries on.
-    #[must_use]
-    pub fn is_forbidden(&self) -> bool {
-        matches!(self, Self::Forbidden { .. })
-    }
+
 }
 
 /// Reads and edits a Spotify account.
@@ -261,6 +257,8 @@ impl ApiClient {
             images: listing.images,
             total_tracks: u32::try_from(listing.tracks.len()).unwrap_or(u32::MAX),
             snapshot_id: None,
+            revision: listing.revision,
+            can_edit: false,
         })
     }
 
@@ -463,25 +461,6 @@ impl ApiClient {
         Ok(page.map_into(|entry| entry.item.and_then(wire::FullTrack::into_track)))
     }
 
-    /// Whether each of these tracks is saved.
-    ///
-    /// The answer follows the order asked for. Ask about no more than fifty at a time.
-    pub async fn saved_contains(&self, ids: &[TrackId]) -> Result<Vec<bool>, ApiError> {
-        let mut all = Vec::with_capacity(ids.len());
-        for batch in ids.chunks(BATCH) {
-            let reply: Vec<bool> = self
-                .http
-                .request(
-                    Method::Get,
-                    "/me/library/contains",
-                    &[("uris", join_uris(batch))],
-                    NO_BODY,
-                )
-                .await?;
-            all.extend(reply);
-        }
-        Ok(all)
-    }
 
     /// Saves tracks.
     pub async fn save_tracks(&self, ids: &[TrackId]) -> Result<(), ApiError> {
@@ -563,34 +542,6 @@ impl ApiClient {
         reply.into_artist().ok_or(ApiError::NotFound)
     }
 
-    /// What this artist is best known for.
-    ///
-    /// Spotify closed this endpoint to applications registered after 2024. Return nothing when it
-    /// refuses, so the artist page shows the rest of what it has.
-    pub async fn artist_top_tracks(&self, id: &ArtistId) -> Result<Vec<Track>, ApiError> {
-        let reply: Result<wire::TopTracks, ApiError> = self
-            .http
-            .request(
-                Method::Get,
-                &format!("/artists/{id}/top-tracks"),
-                &[],
-                NO_BODY,
-            )
-            .await;
-
-        match reply {
-            Ok(reply) => Ok(reply
-                .tracks
-                .into_iter()
-                .filter_map(wire::FullTrack::into_track)
-                .collect()),
-            Err(error) if error.is_forbidden() => {
-                tracing::info!(%id, "top tracks are closed to this application");
-                Ok(Vec::new())
-            }
-            Err(error) => Err(error),
-        }
-    }
 
     /// One page of what this artist released.
     pub async fn artist_albums(&self, id: &ArtistId, offset: u32) -> Result<Page<Album>, ApiError> {
@@ -628,7 +579,14 @@ impl ApiClient {
             Some(cache) => cache.known_tracks(ids).await,
             None => std::collections::HashMap::new(),
         };
-        let wanted: Vec<&TrackId> = ids.iter().filter(|id| !known.contains_key(*id)).collect();
+        // Owned, so the requests below borrow nothing per item: a stream of futures each
+        // borrowing its own identifier is not provably `Send`.
+        let mut wanted: Vec<TrackId> = Vec::new();
+        for id in ids {
+            if !known.contains_key(id) {
+                wanted.push(id.clone());
+            }
+        }
         if !wanted.is_empty() {
             tracing::debug!(
                 asked = wanted.len(),
@@ -637,7 +595,7 @@ impl ApiClient {
             );
         }
 
-        let replies: Vec<Reply> = stream::iter(wanted.into_iter().map(|id| async move {
+        let replies: Vec<Reply> = stream::iter(wanted.into_iter().map(|id: TrackId| async move {
             let reply: Result<wire::FullTrack, ApiError> = self
                 .http
                 .request(Method::Get, &format!("/tracks/{id}"), &[], NO_BODY)
@@ -691,29 +649,7 @@ impl ApiClient {
 
     // -- radio -------------------------------------------------------------------------------
 
-    /// Tracks that go with this one.
-    ///
-    /// This is what "song radio" plays. The token comes from the session, so this endpoint answers
-    /// even though it is closed to applications registered after 2024.
-    pub async fn track_radio(&self, seed: &TrackId) -> Result<Vec<Track>, ApiError> {
-        let reply: wire::Recommendations = self
-            .http
-            .request(
-                Method::Get,
-                "/recommendations",
-                &[
-                    ("seed_tracks", seed.as_str().to_owned()),
-                    ("limit", "50".to_owned()),
-                ],
-                NO_BODY,
-            )
-            .await?;
-        Ok(reply
-            .tracks
-            .into_iter()
-            .filter_map(wire::FullTrack::into_track)
-            .collect())
-    }
+
 }
 
 /// What a request with no body sends.
@@ -732,7 +668,8 @@ fn empty_body() -> serde_json::Value {
 }
 
 /// The fields a playlist request asks for.
-const FIELDS_PLAYLIST: &str = "id,name,description,images,owner(id,display_name),tracks(total),snapshot_id";
+const FIELDS_PLAYLIST: &str =
+    "id,name,description,images,owner(id,display_name),items(total),snapshot_id,collaborative";
 
 /// These tracks as URIs, separated by commas.
 fn join_uris(ids: &[TrackId]) -> String {

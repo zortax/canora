@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT track_id FROM saved_track",
+  "query": "SELECT track_id FROM saved_track ORDER BY added_at DESC, track_id",
   "describe": {
     "columns": [
       {
@@ -22,5 +22,5 @@
       false
     ]
   },
-  "hash": "b7cb7d6a9591eef5b7fc2bc3d1582bea17860f5ac3d7b626acbd08306918cfb7"
+  "hash": "3751a5047c9c3fc6636634d4b76515bd32869f4b7aa9b08b7755b78b9e0cf7a8"
 }

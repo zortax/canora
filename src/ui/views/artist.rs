@@ -20,9 +20,6 @@ use crate::ui::state::ui;
 use crate::ui::track::TracklistProps;
 use crate::ui::views::header::HeaderProps;
 
-/// How many releases the grid holds.
-const ALBUMS: usize = 40;
-
 /// One artist.
 #[component]
 pub fn ArtistView(
@@ -38,37 +35,20 @@ pub fn ArtistView(
         let app = app.clone();
         let id = id.clone();
         spawn_local(async move {
-            match app.services.api.artist(&id).await {
-                Ok(found) => artist.set(Some(found)),
-                Err(error) => tracing::warn!(%error, %id, "cannot read the artist"),
-            }
-            match app.services.api.artist_top_tracks(&id).await {
-                Ok(tracks) => {
-                    app.state.load_liked_for(&app.services, &tracks);
+            // The session states the artist, their most played tracks and every release in one
+            // reading, kept for a day.
+            match app
+                .services
+                .library
+                .artist(&id, crate::library::Why::Open)
+                .await
+            {
+                Ok((found, releases, tracks)) => {
+                    artist.set(Some(found));
                     top.set(Rc::new(tracks));
+                    albums.set(Rc::new(releases));
                 }
-                Err(error) => tracing::warn!(%error, %id, "cannot read the top tracks"),
-            }
-            // The catalogue endpoints hand out ten at a time. Take a few pages, so the grid
-            // holds a useful part of what an artist released.
-            let mut all = Vec::new();
-            let mut offset = 0_u32;
-            while all.len() < ALBUMS {
-                match app.services.api.artist_albums(&id, offset).await {
-                    Ok(page) => {
-                        let more = page.has_more();
-                        offset = page.next_offset();
-                        all.extend(page.items);
-                        albums.set(Rc::new(all.clone()));
-                        if !more {
-                            break;
-                        }
-                    }
-                    Err(error) => {
-                        tracing::warn!(%error, %id, "cannot read the albums");
-                        break;
-                    }
-                }
+                Err(error) => tracing::warn!(%error, %id, "cannot read the artist"),
             }
         });
     }

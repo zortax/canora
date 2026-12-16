@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT version, checked_at, fetched_at FROM list_state WHERE key = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "version",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "list_state",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "name": "checked_at",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "list_state",
+            "name": "checked_at"
+          }
+        }
+      },
+      {
+        "name": "fetched_at",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "list_state",
+            "name": "fetched_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "47a1bc4606479530b9343ba1f99bc68ec27cf74591b14c629b7d2ea0c9cf809d"
+}

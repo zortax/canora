@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT s.track_id FROM saved_track s\n             LEFT JOIN track t ON t.id = s.track_id\n             WHERE t.id IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "track_id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "saved_track",
+            "name": "track_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "400846e72c618940e396bf095aae80b193e6dc6e6a619d00aaa829a461410a1a"
+}

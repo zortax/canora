@@ -124,13 +124,11 @@ fn NewPlaylist() -> impl IntoView {
             match services.api.create_playlist(&wanted).await {
                 Ok(playlist) => {
                     let id = playlist.id.clone();
+                    let playlist_copy = playlist.clone();
                     state
                         .playlists
                         .update(|playlists| playlists.insert(0, playlist));
-                    services
-                        .cache
-                        .put_playlists(&state.playlists.get_untracked())
-                        .await;
+                    services.cache.put_playlist(&playlist_copy).await;
                     // Show what was just made.
                     if let Some(id) = id {
                         router.go(Route::Playlist(id));

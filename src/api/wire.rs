@@ -224,8 +224,12 @@ pub struct SimplePlaylist {
     #[serde(default)]
     pub images: Vec<Image>,
     pub owner: Option<Owner>,
+    /// How many tracks it holds. The Web API renamed this `items` in 2026; both are read.
+    #[serde(alias = "items")]
     pub tracks: Option<TrackCount>,
     pub snapshot_id: Option<String>,
+    #[serde(default)]
+    pub collaborative: bool,
 }
 
 /// Who owns a playlist.
@@ -249,7 +253,8 @@ impl SimplePlaylist {
     /// Weekly, is owned by Spotify and is read-only here.
     pub fn into_playlist(self, me: &str) -> Option<Playlist> {
         let owner_id = self.owner.as_ref().and_then(|it| it.id.clone());
-        let kind = if owner_id.as_deref() == Some(me) {
+        let owned = owner_id.as_deref() == Some(me);
+        let kind = if owned {
             PlaylistKind::Owned
         } else {
             PlaylistKind::Followed {
@@ -267,6 +272,8 @@ impl SimplePlaylist {
             images: self.images.into_iter().map(Into::into).collect(),
             total_tracks: self.tracks.map(|it| it.total).unwrap_or_default(),
             snapshot_id: self.snapshot_id,
+            revision: String::new(),
+            can_edit: owned || self.collaborative,
         })
     }
 }
@@ -305,20 +312,6 @@ pub struct SearchReply {
     pub artists: Option<Paged<FullArtist>>,
     pub albums: Option<Paged<SimpleAlbum>>,
     pub playlists: Option<Paged<SimplePlaylist>>,
-}
-
-/// What the top-tracks endpoint returns.
-#[derive(Debug, Deserialize)]
-pub struct TopTracks {
-    #[serde(default)]
-    pub tracks: Vec<FullTrack>,
-}
-
-/// What the recommendations endpoint returns.
-#[derive(Debug, Deserialize)]
-pub struct Recommendations {
-    #[serde(default)]
-    pub tracks: Vec<FullTrack>,
 }
 
 /// An album with its tracks attached.

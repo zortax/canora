@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO list_state (key, version, checked_at, fetched_at) VALUES (?, ?, ?, ?)\n             ON CONFLICT(key) DO UPDATE SET\n                version = excluded.version,\n                checked_at = excluded.checked_at,\n                fetched_at = excluded.fetched_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "c4a18cd17d07e7e71a30fbe7daa1d5cba8d27905fda23d56aebec5cba1df7527"
+}

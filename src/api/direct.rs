@@ -15,7 +15,7 @@ use librespot_core::session::Session;
 use librespot_protocol::playlist4_external::SelectedListContent;
 use protobuf::Message;
 
-use crate::models::{ImageRef, PlaylistId, TrackId};
+use crate::models::{ImageRef, Playlist, PlaylistId, PlaylistKind, TrackId};
 
 /// How many entries the rootlist is asked for at once.
 const PAGE: usize = 500;
@@ -49,6 +49,23 @@ pub struct Listing {
     pub images: Vec<ImageRef>,
     /// What it holds, in play order.
     pub tracks: Vec<TrackId>,
+    /// The revision it was read at, as hexadecimal.
+    pub revision: String,
+}
+
+/// The library as the decorated rootlist states it: its arrangement, and every playlist in it
+/// with its name, length, owner, edit rights and revision.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rootlist {
+    /// The arrangement, folders included.
+    pub entries: Vec<Entry>,
+    /// Every playlist the arrangement names, in its order.
+    ///
+    /// The covers are often missing: a playlist with no picture of its own shows a mosaic of its
+    /// tracks' covers, which only the Web API states.
+    pub playlists: Vec<Playlist>,
+    /// The revision of the rootlist itself.
+    pub revision: String,
 }
 
 /// The library's shape, as the account keeps it.
@@ -70,6 +87,93 @@ pub async fn tree(session: &Session) -> Vec<Entry> {
             tracing::warn!(%error, "the rootlist will not decode");
             Vec::new()
         }
+    }
+}
+
+/// The whole library in one request per five hundred entries, the covers aside.
+///
+/// Returns nothing when the session cannot answer, and the caller reads the Web API instead.
+pub async fn rootlist(session: &Session) -> Option<Rootlist> {
+    let me = session.username();
+    let mut uris: Vec<String> = Vec::new();
+    let mut playlists = Vec::new();
+    let mut revision = String::new();
+
+    loop {
+        tracing::debug!(endpoint = "rootlist", from = uris.len(), "session request");
+        let bytes = match session.spclient().get_rootlist(uris.len(), Some(PAGE)).await {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                tracing::info!(%error, "the session will not describe the library");
+                return None;
+            }
+        };
+        let content = SelectedListContent::parse_from_bytes(&bytes)
+            .inspect_err(|error| tracing::warn!(%error, "the rootlist will not decode"))
+            .ok()?;
+        if revision.is_empty() {
+            revision = hex(content.revision());
+        }
+        let Some(contents) = content.contents.as_ref() else {
+            break;
+        };
+
+        for (at, item) in contents.items.iter().enumerate() {
+            let uri = item.uri();
+            uris.push(uri.to_owned());
+            let (Some(id), Some(meta)) = (
+                uri.strip_prefix("spotify:playlist:"),
+                contents.meta_items.get(at),
+            ) else {
+                continue;
+            };
+            let attributes = meta.attributes.as_ref();
+            let owner = meta.owner_username();
+            playlists.push(Playlist {
+                id: Some(PlaylistId(id.to_owned())),
+                name: attributes.map(|it| it.name().to_owned()).unwrap_or_default(),
+                kind: if owner == me {
+                    PlaylistKind::Owned
+                } else {
+                    PlaylistKind::Followed {
+                        owner_name: owner_name(owner),
+                    }
+                },
+                description: attributes
+                    .map(|it| it.description().to_owned())
+                    .unwrap_or_default(),
+                images: attributes.map(cover).unwrap_or_default(),
+                total_tracks: u32::try_from(meta.length()).unwrap_or_default(),
+                snapshot_id: None,
+                revision: hex(meta.revision()),
+                can_edit: meta
+                    .capabilities
+                    .as_ref()
+                    .is_some_and(|it| it.can_edit_items()),
+            });
+        }
+
+        if !contents.truncated() || contents.items.is_empty() {
+            break;
+        }
+    }
+
+    Some(Rootlist {
+        entries: arrange(uris.iter().map(String::as_str)),
+        playlists,
+        revision,
+    })
+}
+
+/// A name for an owner the rootlist states only by account name.
+///
+/// Spotify's own playlists read better as "Spotify". Anyone else keeps their account name until
+/// the Web API supplies a display name.
+fn owner_name(username: &str) -> String {
+    if username == "spotify" {
+        "Spotify".to_owned()
+    } else {
+        username.to_owned()
     }
 }
 
@@ -106,6 +210,7 @@ pub async fn listing(session: &Session, id: &PlaylistId) -> Option<Listing> {
             .unwrap_or_default(),
         images: attributes.map(cover).unwrap_or_default(),
         tracks,
+        revision: hex(content.revision()),
     })
 }
 

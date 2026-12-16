@@ -16,9 +16,6 @@ use crate::models::{Playlist, Track, TrackId};
 use crate::services::Services;
 use crate::ui::router::Router;
 
-/// How many of Spotify's own playlists are read at once.
-const MADE_FETCHES: usize = 6;
-
 /// Whether the account is within reach.
 ///
 /// The window opens on the cached library, so it is drawn before this says `Live`. A failure keeps
@@ -52,13 +49,19 @@ pub struct AppState {
     pub playlists: RwSignal<Vec<Playlist>, LocalStorage>,
     /// How many tracks are saved.
     pub liked_total: RwSignal<u32, LocalStorage>,
-    /// Which tracks are saved, of the ones the interface has asked about.
+    /// Which tracks are saved: all of them, mirrored from the cache.
     ///
     /// Keyed, so a row reads its own track and a like wakes the rows that show that track rather
     /// than every row on the screen.
     pub liked: KeyedFields<TrackId, ()>,
-    /// Which tracks the interface has asked about.
-    pub liked_known: RwSignal<HashSet<TrackId>, LocalStorage>,
+    /// The same set, for replacing it whole. Nothing subscribes to it.
+    liked_ids: RwSignal<HashSet<TrackId>, LocalStorage>,
+    /// How many times each list changed underneath the interface, by its key.
+    ///
+    /// A view showing a list reads its count here, and reads the cache again when it moves.
+    pub epochs: KeyedFields<String, u64>,
+    /// How many times the person pressed sync. An open view reads its list again on each.
+    pub sync_epoch: RwSignal<u64, LocalStorage>,
     /// What is in the search field.
     pub query: RwSignal<String, LocalStorage>,
     /// Whether the library is being read again.
@@ -96,7 +99,9 @@ impl AppState {
             playlists: RwSignal::new_local(Vec::new()),
             liked_total: RwSignal::new_local(0),
             liked: KeyedFields::new(),
-            liked_known: RwSignal::new_local(HashSet::new()),
+            liked_ids: RwSignal::new_local(HashSet::new()),
+            epochs: KeyedFields::new(),
+            sync_epoch: RwSignal::new_local(0),
             query: RwSignal::new_local(String::new()),
             syncing: RwSignal::new_local(false),
             link: RwSignal::new_local(Link::default()),
@@ -139,37 +144,27 @@ impl AppState {
         });
     }
 
-    /// Reads the library again, from Spotify rather than from the cache.
+    /// Asks Spotify about the library, the saved tracks and the open list, whatever their
+    /// versions say and however recently they were asked about.
     pub fn sync(&self, services: &Services) {
         if self.syncing.get_untracked() {
             return;
         }
         self.syncing.set(true);
+        self.sync_epoch.update(|it| *it += 1);
 
         let state = *self;
-        let services = services.clone();
+        let library = services.library.clone();
         zgui::reactive::spawn_detached(async move {
-            // Everything cached is due again, so the next view read goes to Spotify.
-            services.cache.stale().await;
-            match services.api.my_playlists().await {
-                Ok(playlists) => {
-                    services.cache.put_playlists(&playlists).await;
-                    state.playlists.set(playlists);
-                }
-                Err(error) => tracing::warn!(%error, "cannot read the playlists"),
+            use crate::library::Why;
+            let (library_read, liked_read) = futures_util::future::join(
+                library.sync_library(Why::Manual),
+                library.sync_liked(Why::Manual),
+            )
+            .await;
+            for error in [library_read.err(), liked_read.err()].into_iter().flatten() {
+                tracing::warn!(%error, "cannot read the library again");
             }
-            let layout = services.rootlist().await;
-            if !layout.is_empty() {
-                services.cache.put_layout(&layout).await;
-                state.layout.set(layout);
-            }
-            state.load_made_playlists(&services).await;
-            match services.api.saved_tracks(0).await {
-                Ok(page) => state.liked_total.set(page.total),
-                Err(error) => tracing::warn!(%error, "cannot count the saved tracks"),
-            }
-            // Ask about every heart again.
-            state.liked_known.update(std::collections::HashSet::clear);
             state.syncing.set(false);
         });
     }
@@ -199,14 +194,6 @@ impl AppState {
         self.liked.contains_key(id)
     }
 
-    /// Records that every one of `ids` is saved.
-    pub fn mark_liked(&self, ids: impl IntoIterator<Item = TrackId>) {
-        for id in ids {
-            if !self.liked.contains_key(&id) {
-                self.liked.insert(id, ());
-            }
-        }
-    }
 
     /// Records whether `id` is saved, here only. Spotify is not told.
     fn put_liked(&self, id: &TrackId, on: bool) {
@@ -214,15 +201,20 @@ impl AppState {
             if !self.liked.contains_key(id) {
                 self.liked.insert(id.clone(), ());
             }
+            self.liked_ids.update_untracked(|ids| {
+                ids.insert(id.clone());
+            });
         } else {
             self.liked.remove(id);
+            self.liked_ids.update_untracked(|ids| {
+                ids.remove(id);
+            });
         }
     }
 
-    /// Fills the window from the cache. Asks Spotify nothing.
+    /// Draws what the cache holds: the account's name, the playlists and the saved tracks.
     ///
-    /// This is what the window draws on before it has connected. Everything here is a read from
-    /// the local copy, so it finishes in milliseconds and works with no network at all.
+    /// Reads only the local copy, so it finishes in milliseconds and works with no network at all.
     pub fn show_cached(&self, services: &Services) {
         let state = *self;
         let services = services.clone();
@@ -230,112 +222,94 @@ impl AppState {
             if let Some(me) = services.cache.profile().await {
                 state.who.set(me.display_name);
             }
-            // Both are read before either is written, and the arrangement is written first. The
-            // sidebar reads the two together: with playlists and no arrangement it draws a flat
-            // list, so writing them the other way round shows the whole library unfoldered for a
-            // frame and then folds it.
-            let cached = services.cache.playlists().await;
-            if !cached.is_empty() {
-                let layout = services.cache.layout().await;
-                state.layout.set(layout);
-                state.playlists.set(cached);
-            }
-            // The hearts fill from the cache, so a list drawn from it is already right.
-            let saved = services.cache.saved().await;
-            if !saved.is_empty() {
-                state.liked_total.set(u32::try_from(saved.len()).unwrap_or(u32::MAX));
-                state.mark_liked(saved.iter().cloned());
-                state.liked_known.update(|known| known.extend(saved));
+            state.reload_library(&services).await;
+            state.reload_liked(&services).await;
+        });
+    }
+
+    /// Reads the playlists and their arrangement from the cache.
+    pub async fn reload_library(&self, services: &Services) {
+        // Both are read before either is written, and the arrangement is written first. The
+        // sidebar reads the two together: with playlists and no arrangement it draws a flat
+        // list, so writing them the other way round shows the whole library unfoldered for a
+        // frame and then folds it.
+        let cached = services.cache.playlists().await;
+        let layout = services.cache.layout().await;
+        if cached != self.playlists.get_untracked() || layout != self.layout.get_untracked() {
+            self.layout.set(layout);
+            self.playlists.set(cached);
+        }
+    }
+
+    /// Reads which tracks are saved from the cache, and moves only the hearts that changed.
+    pub async fn reload_liked(&self, services: &Services) {
+        let saved: HashSet<TrackId> = services.cache.saved().await.into_iter().collect();
+        self.liked_total
+            .set(u32::try_from(saved.len()).unwrap_or(u32::MAX));
+        let old = self.liked_ids.get_untracked();
+        for gone in old.difference(&saved) {
+            self.liked.remove(gone);
+        }
+        for new in saved.difference(&old) {
+            self.liked.insert(new.clone(), ());
+        }
+        self.liked_ids.set(saved);
+    }
+
+    /// Asks Spotify whether the library or the saved tracks changed, behind whatever the window
+    /// is showing.
+    ///
+    /// Called when the session comes up and when the window regains focus. Each reading waits a
+    /// while before it asks again, so calling this often costs nothing.
+    pub fn refresh(&self, services: &Services) {
+        let library = services.library.clone();
+        zgui::reactive::spawn_detached(async move {
+            use crate::library::Why;
+            let (library_read, liked_read) = futures_util::future::join(
+                library.sync_library(Why::Open),
+                library.sync_liked(Why::Open),
+            )
+            .await;
+            for error in [library_read.err(), liked_read.err()].into_iter().flatten() {
+                tracing::warn!(%error, "cannot read the library");
             }
         });
     }
 
-    /// Reads the library from Spotify, behind whatever the window is showing.
-    ///
-    /// Called once the session is connected. A recent reading is left alone: the sidebar changes
-    /// rarely, and reading it again costs a request per page.
-    pub fn refresh(&self, services: &Services) {
+    /// Follows what the library announces, for as long as the interface runs.
+    pub fn follow(&self, services: &Services) {
+        use crate::library::Change;
+
         let state = *self;
         let services = services.clone();
+        let mut changes = services.library.subscribe();
         spawn_local(async move {
-            let fresh = services
-                .cache
-                .read_within(crate::cache::LIBRARY, crate::cache::FRESH)
-                .await
-                && !state.playlists.get_untracked().is_empty();
-
-            if !fresh {
-                match services.api.my_playlists().await {
-                    Ok(playlists) => {
-                        services.cache.put_playlists(&playlists).await;
-                        state.playlists.set(playlists);
+            loop {
+                match changes.recv().await {
+                    Ok(Change::Library) => state.reload_library(&services).await,
+                    Ok(Change::Liked) => state.reload_liked(&services).await,
+                    Ok(Change::List(key)) => state.bump(key),
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                        // Too much at once. Read everything again.
+                        state.reload_library(&services).await;
+                        state.reload_liked(&services).await;
                     }
-                    Err(error) => tracing::warn!(%error, "cannot read the playlists"),
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
                 }
-            }
-
-            // The folders come from the session: the Web API does not know about them.
-            if !fresh || state.layout.get_untracked().is_empty() {
-                let layout = services.rootlist().await;
-                if !layout.is_empty() {
-                    services.cache.put_layout(&layout).await;
-                    state.layout.set(layout);
-                    state.load_made_playlists(&services).await;
-                }
-            }
-
-            match services.api.saved_tracks(0).await {
-                Ok(page) => state.liked_total.set(page.total),
-                Err(error) => tracing::warn!(%error, "cannot count the saved tracks"),
             }
         });
     }
 
-    /// Reads the playlists Spotify makes and the Web API leaves out.
-    ///
-    /// Discover Weekly, Release Radar, the Daily Mixes and the rest are in the arrangement and
-    /// absent from `/me/playlists`. The session describes every one of them.
-    async fn load_made_playlists(&self, services: &Services) {
-        use crate::api::direct::Entry;
-        use futures_util::stream::{self, StreamExt as _};
+    /// Records that the list under `key` changed.
+    pub fn bump(&self, key: String) {
+        let next = self.epochs.with_untracked(&key, |it| it + 1).unwrap_or(1);
+        self.epochs.insert(key, next);
+    }
 
-        let known: HashSet<_> = self
-            .playlists
-            .with_untracked(|playlists| playlists.iter().filter_map(|it| it.id.clone()).collect());
-
-        let missing: Vec<_> = self.layout.with_untracked(|layout| {
-            layout
-                .iter()
-                .flat_map(|entry| match entry {
-                    Entry::Playlist(id) => std::slice::from_ref(id),
-                    Entry::Folder { playlists, .. } => playlists.as_slice(),
-                })
-                .filter(|id| !known.contains(id))
-                .cloned()
-                .collect()
-        });
-        if missing.is_empty() {
-            return;
-        }
-
-        let found: Vec<Playlist> = stream::iter(
-            missing
-                .iter()
-                .map(|id| async move { services.api.made_playlist(id).await }),
-        )
-        .buffered(MADE_FETCHES)
-        .filter_map(std::future::ready)
-        .collect()
-        .await;
-
-        if found.is_empty() {
-            return;
-        }
-        self.playlists.update(|playlists| playlists.extend(found));
-        services
-            .cache
-            .put_playlists(&self.playlists.get_untracked())
-            .await;
+    /// How many times the list under `key` changed, subscribing to it.
+    #[must_use]
+    pub fn epoch(&self, key: &str) -> u64 {
+        self.epochs.with_value(&key.to_owned(), |it| *it).unwrap_or_default()
     }
 
     /// The sidebar's rows: the playlists, in folders where the account puts them.
@@ -414,56 +388,12 @@ impl AppState {
         });
     }
 
-    /// Asks Spotify which of `tracks` are saved.
-    ///
-    /// Skip the ones already asked about. A list that scrolls asks about each row once.
-    pub fn load_liked_for(&self, services: &Services, tracks: &[Track]) {
-        let wanted: Vec<TrackId> = self.liked_known.with(|known| {
-            tracks
-                .iter()
-                .map(|track| track.id.clone())
-                .filter(|id| !known.contains(id))
-                .collect()
-        });
-        if wanted.is_empty() {
-            return;
-        }
-
-        self.liked_known.update(|known| {
-            known.extend(wanted.iter().cloned());
-        });
-
-        let state = *self;
-        let api = services.api.clone();
-        spawn_local(async move {
-            match api.saved_contains(&wanted).await {
-                Ok(answers) => {
-                    for (id, saved) in wanted.iter().zip(answers) {
-                        state.put_liked(id, saved);
-                    }
-                }
-                Err(error) => {
-                    tracing::warn!(%error, "cannot read which tracks are saved");
-                    // Ask again next time this row is drawn.
-                    state.liked_known.update(|known| {
-                        for id in &wanted {
-                            known.remove(id);
-                        }
-                    });
-                }
-            }
-        });
-    }
-
     /// Saves or unsaves a track.
     ///
     /// Change the set first, so the heart answers the click. Put it back if Spotify refuses.
     pub fn set_liked(&self, services: &Services, id: TrackId, on: bool) {
         let state = *self;
         self.put_liked(&id, on);
-        self.liked_known.update(|known| {
-            known.insert(id.clone());
-        });
         self.liked_total.update(|total| {
             if on {
                 *total += 1;
@@ -472,18 +402,9 @@ impl AppState {
             }
         });
 
-        let services = services.clone();
-        let ids = vec![id.clone()];
+        let library = services.library.clone();
         zgui::reactive::spawn_detached(async move {
-            let result = if on {
-                services.api.save_tracks(&ids).await
-            } else {
-                services.api.unsave_tracks(&ids).await
-            };
-            if result.is_ok() {
-                services.cache.set_saved(&id, on).await;
-            }
-            if let Err(error) = result {
+            if let Err(error) = library.set_saved(&id, on).await {
                 tracing::warn!(%error, %id, "cannot change the saved tracks");
                 // Spotify said no. Show what Spotify holds.
                 state.put_liked(&id, !on);

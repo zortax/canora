@@ -1,12 +1,9 @@
 //! The saved tracks.
 //!
 //! Spotify builds this list and reaches it through its own endpoints, so it has no identifier and
-//! no cover. The pages are read one after another until the list is whole.
-
-use std::rc::Rc;
+//! no cover. The library mirrors it and asks only what changed since the last reading.
 
 use zgui::prelude::*;
-use zgui::reactive::RwSignal;
 use zgui::{component, view};
 
 use crate::player::PlayContext;
@@ -21,72 +18,13 @@ use crate::ui::views::header::HeaderProps;
 #[component]
 pub fn Liked() -> impl IntoView {
     let app = ui();
-    let tracks = app.state.tracks;
-    tracks.set(Rc::new(Vec::new()));
-    let loading = RwSignal::new_local(true);
-
-    {
-        let app = app.clone();
-        spawn_local(async move {
-            // Show what the cache holds while the pages arrive.
-            let key = crate::cache::ListKey::Liked;
-            let cached = app.services.cache.tracks(&key).await;
-            let fresh =
-                !cached.is_empty() && app.services.cache.is_fresh(&key, crate::cache::FRESH).await;
-            if !cached.is_empty() {
-                tracks.set(Rc::new(cached.clone()));
-                loading.set(false);
-            }
-            // Five hundred saved tracks are ten requests. A recent copy answers for nothing.
-            if fresh {
-                app.state.liked_total.set(
-                    u32::try_from(cached.len()).unwrap_or(u32::MAX),
-                );
-                app.state.mark_liked(cached.iter().map(|track| track.id.clone()));
-                app.state.liked_known.update(|known| {
-                    known.extend(cached.iter().map(|track| track.id.clone()));
-                });
-                return;
-            }
-
-            let mut all = Vec::new();
-            let mut offset = 0_u32;
-            let mut whole = true;
-            loop {
-                match app.services.api.saved_tracks(offset).await {
-                    Ok(page) => {
-                        let more = page.has_more();
-                        offset = page.next_offset();
-                        all.extend(page.items);
-                        // Show what has arrived while the rest is on its way.
-                        tracks.set(Rc::new(all.clone()));
-                        app.state.liked_total.set(page.total);
-                        if !more {
-                            break;
-                        }
-                    }
-                    Err(error) => {
-                        tracing::warn!(%error, "cannot read the saved tracks");
-                        whole = false;
-                        break;
-                    }
-                }
-            }
-            loading.set(false);
-            // A reading that stopped part way is not what the account holds. Keep what was there.
-            if whole {
-                app.services.cache.put_saved(&all).await;
-            } else if !cached.is_empty() {
-                tracks.set(Rc::new(cached.clone()));
-            }
-
-            // Every track here is saved by definition.
-            app.state.mark_liked(all.iter().map(|track| track.id.clone()));
-            app.state.liked_known.update(|known| {
-                known.extend(all.iter().map(|track| track.id.clone()));
-            });
-        });
-    }
+    let library = app.services.library.clone();
+    let list = crate::ui::list::follow(crate::cache::ListKey::Liked, move |why| {
+        let library = library.clone();
+        async move { library.sync_liked(why).await }
+    });
+    let tracks = list.tracks;
+    let loading = list.loading;
 
     let summary = Signal::derive_local(move || {
         let tracks = tracks.get();

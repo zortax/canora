@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO list_state (key, checked_at) VALUES (?, ?)\n             ON CONFLICT(key) DO UPDATE SET checked_at = excluded.checked_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "6043d1d1c07f6b5c89223755c74cc7da0cbd707e75db37a2988c399bf0931b0c"
+}

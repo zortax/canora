@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE playlist SET\n                        images = CASE WHEN ? = '[]' THEN images ELSE ? END,\n                        owner_name = CASE WHEN ? = '' THEN owner_name ELSE ? END\n                     WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "a8dee06b2fa814a5bdae2a6aa636a7a93c7fc11cc90ea9c568080a124b17b042"
+}

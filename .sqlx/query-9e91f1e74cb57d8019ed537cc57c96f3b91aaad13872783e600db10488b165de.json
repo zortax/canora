@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM list_state WHERE key IN\n                       (SELECT id FROM playlist WHERE id NOT IN (SELECT value FROM json_each(?)))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "9e91f1e74cb57d8019ed537cc57c96f3b91aaad13872783e600db10488b165de"
+}

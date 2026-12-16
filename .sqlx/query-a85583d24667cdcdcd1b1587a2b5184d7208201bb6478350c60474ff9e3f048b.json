@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "\n            SELECT id, name, description, kind, owner_name, total_tracks, snapshot_id, images\n            FROM playlist\n            ORDER BY position\n            ",
+  "query": "SELECT a.id, a.name, a.artists, a.images, a.year, a.kind, a.total_tracks\n             FROM artist_release r JOIN album a ON a.id = r.album_id\n             WHERE r.artist_id = ?\n             ORDER BY r.position",
   "describe": {
     "columns": [
       {
@@ -9,7 +9,7 @@
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "playlist",
+            "table": "album",
             "name": "id"
           }
         }
@@ -20,91 +20,79 @@
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "playlist",
+            "table": "album",
             "name": "name"
           }
         }
       },
       {
-        "name": "description",
+        "name": "artists",
         "ordinal": 2,
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "playlist",
-            "name": "description"
-          }
-        }
-      },
-      {
-        "name": "kind",
-        "ordinal": 3,
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "playlist",
-            "name": "kind"
-          }
-        }
-      },
-      {
-        "name": "owner_name",
-        "ordinal": 4,
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "playlist",
-            "name": "owner_name"
-          }
-        }
-      },
-      {
-        "name": "total_tracks",
-        "ordinal": 5,
-        "type_info": "Integer",
-        "origin": {
-          "Table": {
-            "table": "playlist",
-            "name": "total_tracks"
-          }
-        }
-      },
-      {
-        "name": "snapshot_id",
-        "ordinal": 6,
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "playlist",
-            "name": "snapshot_id"
+            "table": "album",
+            "name": "artists"
           }
         }
       },
       {
         "name": "images",
-        "ordinal": 7,
+        "ordinal": 3,
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "playlist",
+            "table": "album",
             "name": "images"
+          }
+        }
+      },
+      {
+        "name": "year",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "album",
+            "name": "year"
+          }
+        }
+      },
+      {
+        "name": "kind",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "album",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "total_tracks",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "album",
+            "name": "total_tracks"
           }
         }
       }
     ],
     "parameters": {
-      "Right": 0
+      "Right": 1
     },
     "nullable": [
       false,
       false,
       false,
       false,
-      false,
-      false,
       true,
+      false,
       false
     ]
   },
-  "hash": "6408be15f59e94b7220884d0368b8e10d49f7dc02f3afd02072dbfb5812d681c"
+  "hash": "a85583d24667cdcdcd1b1587a2b5184d7208201bb6478350c60474ff9e3f048b"
 }

@@ -112,12 +112,14 @@ pub fn supervise(
             if !reported {
                 tracing::warn!("the connection to Spotify is gone; building another session");
                 let _ = events.send(PlaybackEvent::Connection(Connection::Lost));
+                services.library.set_live(false);
                 reported = true;
             }
 
             match services.reconnect().await {
                 Ok(()) => {
                     tracing::info!("the connection to Spotify is back");
+                    services.library.set_live(true);
                     let _ = events.send(PlaybackEvent::Connection(Connection::Restored));
                     wait = FIRST_WAIT;
                     reported = false;

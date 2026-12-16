@@ -6,6 +6,7 @@ mod cache;
 mod config;
 mod desktop;
 mod images;
+mod library;
 mod models;
 mod player;
 mod session;
@@ -378,9 +379,9 @@ async fn check() -> anyhow::Result<()> {
     if let Some(track) = saved.items.first() {
         tracing::info!(name = %track.name, by = %track.artist_line(), "first saved track");
 
-        // Song radio prefers the Web API and falls back to the session.
+        // Song radio comes from the session's station endpoint.
         let radio = crate::api::radio::Radio::new(login.session.clone());
-        match radio.for_track(&api, &track.id).await {
+        match radio.station_ids(&track.id).await {
             Ok(tracks) => tracing::info!(tracks = tracks.len(), "radio"),
             Err(error) => tracing::warn!(%error, "radio is unavailable"),
         }
@@ -395,12 +396,6 @@ async fn check() -> anyhow::Result<()> {
                 tracing::info!(name = %mine.name, tracks = page.total, "own playlist");
                 for track in page.items.iter().take(3) {
                     tracing::info!(name = %track.name, by = %track.artist_line(), "track");
-                }
-                // Like state drives the heart on every row.
-                let ids: Vec<_> = page.items.iter().take(5).map(|it| it.id.clone()).collect();
-                match api.saved_contains(&ids).await {
-                    Ok(saved) => tracing::info!(?saved, "which are saved"),
-                    Err(error) => tracing::warn!(%error, "cannot read which are saved"),
                 }
             }
             Err(error) => tracing::warn!(%error, name = %mine.name, "cannot read the playlist"),

@@ -54,7 +54,6 @@ pub fn SearchView() -> impl IntoView {
                 }
                 match app.services.api.search(&query).await {
                     Ok(found) => {
-                        app.state.load_liked_for(&app.services, &found.tracks);
                         if state.query.get_untracked().trim() == query {
                             results.set(found);
                         }

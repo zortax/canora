@@ -1,16 +1,16 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT at FROM synced WHERE what = ?",
+  "query": "SELECT value FROM kv WHERE key = ?",
   "describe": {
     "columns": [
       {
-        "name": "at",
+        "name": "value",
         "ordinal": 0,
-        "type_info": "Integer",
+        "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "synced",
-            "name": "at"
+            "table": "kv",
+            "name": "value"
           }
         }
       }
@@ -22,5 +22,5 @@
       false
     ]
   },
-  "hash": "b0b5aa267ebbfa69e89e4991ad4c615d03077fe77894e5900980cb8e1a69974b"
+  "hash": "229af3dbe01148ac55574ac7de81f9535210d0165bbd6f0f212242a3a62249e8"
 }

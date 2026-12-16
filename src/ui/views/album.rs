@@ -31,10 +31,9 @@ pub fn AlbumView(
         let app = app.clone();
         let id = id.clone();
         spawn_local(async move {
-            match app.services.api.album(&id).await {
+            // Albums do not change: one reading, kept, serves every later visit.
+            match app.services.library.album(&id).await {
                 Ok((found, found_tracks)) => {
-                    app.services.cache.put_album(&found, &found_tracks).await;
-                    app.state.load_liked_for(&app.services, &found_tracks);
                     album.set(Some(found));
                     tracks.set(Rc::new(found_tracks));
                 }

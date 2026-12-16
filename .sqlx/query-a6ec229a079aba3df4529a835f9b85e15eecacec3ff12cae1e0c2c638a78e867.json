@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "\n        INSERT INTO playlist\n            (id, name, description, kind, owner_name, total_tracks, snapshot_id, position, images,\n             revision, can_edit)\n        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\n        ON CONFLICT(id) DO UPDATE SET\n            name = excluded.name,\n            description = CASE WHEN excluded.description = '' THEN playlist.description\n                               ELSE excluded.description END,\n            kind = excluded.kind,\n            owner_name = CASE WHEN playlist.owner_name <> '' AND excluded.owner_name <> 'Spotify'\n                              THEN playlist.owner_name ELSE excluded.owner_name END,\n            total_tracks = excluded.total_tracks,\n            snapshot_id = COALESCE(excluded.snapshot_id, playlist.snapshot_id),\n            position = excluded.position,\n            images = CASE WHEN excluded.images = '[]' THEN playlist.images ELSE excluded.images END,\n            revision = CASE WHEN excluded.revision = '' THEN playlist.revision\n                            ELSE excluded.revision END,\n            can_edit = excluded.can_edit\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 11
+    },
+    "nullable": []
+  },
+  "hash": "a6ec229a079aba3df4529a835f9b85e15eecacec3ff12cae1e0c2c638a78e867"
+}

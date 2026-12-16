@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO artist (id, name, images) VALUES (?, ?, ?)\n                 ON CONFLICT(id) DO UPDATE SET name = excluded.name, images = excluded.images",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "c8cb50b83564fc65e66ab00e5f2af757ee9cb402ed78254a1af03ca53199a150"
+}
