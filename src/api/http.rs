@@ -51,12 +51,19 @@ impl From<Method> for reqwest::Method {
 pub struct Http {
     client: reqwest::Client,
     tokens: TokenManager,
+    /// When the next request may go out. A rate limit on one request holds back every other,
+    /// rather than letting each find its own limit and wait on its own.
+    not_before: std::sync::Mutex<Option<std::time::Instant>>,
 }
 
 impl Http {
     /// Sends requests for this session.
     pub fn new(client: reqwest::Client, tokens: TokenManager) -> Self {
-        Self { client, tokens }
+        Self {
+            client,
+            tokens,
+            not_before: std::sync::Mutex::new(None),
+        }
     }
 
     /// The tokens this transport signs its requests with.
@@ -127,8 +134,10 @@ impl Http {
 
         let mut refreshed = false;
         let mut rate_limited = 0;
+        let mut failed = false;
 
         loop {
+            self.wait_turn().await;
             let bearer = self.tokens.bearer().await?;
             let mut request = self
                 .client
@@ -164,11 +173,20 @@ impl Http {
                     }
                     rate_limited += 1;
                     tracing::warn!(?wait, %url, "rate limited");
+                    self.hold_off(wait);
+                }
+                // Spotify's own fault, usually passing. Go again once, a moment later.
+                500 | 502 | 503 | 504 if !failed => {
+                    failed = true;
+                    let wait = Duration::from_millis(400 + rand::random_range(0..400));
+                    tracing::info!(%status, %url, "Spotify failed, trying again");
                     tokio::time::sleep(wait).await;
                 }
                 429 => {
+                    let wait = retry_after(&response);
+                    self.hold_off(wait.min(MAX_BACKOFF));
                     return Err(ApiError::RateLimited {
-                        retry_after: Some(retry_after(&response)),
+                        retry_after: Some(wait),
                     });
                 }
                 403 => {
@@ -199,6 +217,28 @@ impl Http {
 }
 
 /// How long Spotify asks a rate-limited caller to wait.
+impl Http {
+    /// Waits until requests may go out again.
+    async fn wait_turn(&self) {
+        let until = *self.not_before.lock().unwrap_or_else(|it| it.into_inner());
+        if let Some(until) = until {
+            let now = std::time::Instant::now();
+            if until > now {
+                tokio::time::sleep(until - now).await;
+            }
+        }
+    }
+
+    /// Holds every request back for `wait`, or for longer if a hold already runs past it.
+    fn hold_off(&self, wait: Duration) {
+        let until = std::time::Instant::now() + wait;
+        let mut held = self.not_before.lock().unwrap_or_else(|it| it.into_inner());
+        if held.is_none_or(|it| it < until) {
+            *held = Some(until);
+        }
+    }
+}
+
 fn retry_after(response: &reqwest::Response) -> Duration {
     response
         .headers()

@@ -42,6 +42,11 @@ pub struct TokenManager {
     source: TokenSource,
     /// The token in hand, and when it stops working. One request fetches at a time.
     held: Mutex<Option<Held>>,
+    /// The refresh token Spotify handed back in place of the one this started with.
+    ///
+    /// Spotify may rotate a refresh token on use. The old one then stops working, so the new one
+    /// is used from here on and written to disk for the next run.
+    rotated: std::sync::Mutex<Option<String>>,
 }
 
 /// A token and its expiry.
@@ -64,6 +69,7 @@ impl TokenManager {
         Self {
             source,
             held: Mutex::new(None),
+            rotated: std::sync::Mutex::new(None),
         }
     }
 
@@ -94,16 +100,28 @@ impl TokenManager {
                 client_id,
                 refresh_token,
             } => {
-                let client_id = client_id.clone();
-                let refresh_token = refresh_token.clone();
+                let current = self
+                    .rotated
+                    .lock()
+                    .unwrap_or_else(|it| it.into_inner())
+                    .clone()
+                    .unwrap_or_else(|| refresh_token.clone());
+                let client = client_id.clone();
+                let used = current.clone();
                 // The exchange blocks a thread. Keep it off the runtime's workers.
                 let token = tokio::task::spawn_blocking(move || {
-                    crate::auth::oauth_client(&client_id, crate::auth::SCOPES)?
-                        .refresh_token(&refresh_token)
+                    crate::auth::oauth_client(&client, crate::auth::SCOPES)?.refresh_token(&used)
                 })
                 .await
                 .map_err(|error| ApiError::Auth(error.to_string()))?
                 .map_err(|error| ApiError::Auth(error.to_string()))?;
+
+                if !token.refresh_token.is_empty() && token.refresh_token != current {
+                    tracing::info!("Spotify rotated the refresh token; keeping the new one");
+                    crate::auth::save_refresh(client_id, &token.refresh_token);
+                    *self.rotated.lock().unwrap_or_else(|it| it.into_inner()) =
+                        Some(token.refresh_token.clone());
+                }
 
                 let remaining = token.expires_at.saturating_duration_since(Instant::now());
                 Held {
