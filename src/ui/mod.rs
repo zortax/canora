@@ -3,6 +3,7 @@
 pub mod art;
 pub mod format;
 pub mod icons;
+pub mod like;
 pub mod motion;
 pub mod player;
 pub mod queue;
@@ -143,11 +144,15 @@ pub fn App(
 ) -> impl IntoView {
     let playback = PlaybackStore::new();
     let state = AppState::new();
+    // Every row asks whether it is the one that plays. One selector answers them all, and a new
+    // track wakes the two rows it concerns rather than every row on the screen.
+    let current = zgui::reactive::Selector::new(move || playback.current_id());
     provide_local_context(Rc::new(Ui {
         services: services.clone(),
         state,
         router: Router::new(),
         playback,
+        current,
     }));
 
     // A first run signs in on the welcome screen and arrives here connected. Every later run

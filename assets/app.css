@@ -399,7 +399,7 @@
        shift the duration left until the pointer arrived. */
     .trk {
         display: grid;
-        grid-template-columns: 34px 1fr 26px 46px;
+        grid-template-columns: 34px 1fr 24px 46px;
         align-items: center;
         gap: var(--zui-space-sm);
         height: var(--row);
@@ -491,7 +491,12 @@
     }
     .trk:hover .trk__acts { display: flex; }
     .trk-liked .trk__acts { display: flex; }
-    .trk-liked .trk__like { color: var(--zui-color-primary); }
+
+    /* The heart is a ghost button wherever it stands. Saved is a filled heart in the primary
+       colour, never a background: two classes, so it outranks the button's own sheet. */
+    .zui-button.like { color: var(--zui-color-muted-foreground); }
+    .zui-button.like-on { color: var(--zui-color-primary); }
+    .zui-button.like-on:hover { color: var(--zui-color-primary); }
 
     .trk__time {
         grid-column-start: 4;
@@ -569,8 +574,9 @@
     .bar__keys { align-items: center; gap: var(--zui-space-xs); flex: 1 1 0; }
     .bar__seek { flex: 1 1 0; }
     .bar__play { border-radius: 50%; }
-    .bar__rep { color: var(--zui-color-muted-foreground); }
-    .bar__rep-on { color: var(--zui-color-primary); }
+    /* Shuffle and repeat: muted while off, the primary colour while on. */
+    .zui-button.bar__mode { color: var(--zui-color-muted-foreground); }
+    .zui-button.bar__mode-on { color: var(--zui-color-primary); }
     .bar__seek {
         align-items: center;
         gap: var(--zui-space-sm);

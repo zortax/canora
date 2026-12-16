@@ -10,7 +10,7 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use zgui::prelude::*;
-use zgui::reactive::{LocalStorage, RwSignal};
+use zgui::reactive::{KeyedFields, LocalStorage, RwSignal};
 
 use crate::models::{Playlist, Track, TrackId};
 use crate::services::Services;
@@ -53,7 +53,10 @@ pub struct AppState {
     /// How many tracks are saved.
     pub liked_total: RwSignal<u32, LocalStorage>,
     /// Which tracks are saved, of the ones the interface has asked about.
-    pub liked: RwSignal<HashSet<TrackId>, LocalStorage>,
+    ///
+    /// Keyed, so a row reads its own track and a like wakes the rows that show that track rather
+    /// than every row on the screen.
+    pub liked: KeyedFields<TrackId, ()>,
     /// Which tracks the interface has asked about.
     pub liked_known: RwSignal<HashSet<TrackId>, LocalStorage>,
     /// What is in the search field.
@@ -92,7 +95,7 @@ impl AppState {
         Self {
             playlists: RwSignal::new_local(Vec::new()),
             liked_total: RwSignal::new_local(0),
-            liked: RwSignal::new_local(HashSet::new()),
+            liked: KeyedFields::new(),
             liked_known: RwSignal::new_local(HashSet::new()),
             query: RwSignal::new_local(String::new()),
             syncing: RwSignal::new_local(false),
@@ -187,7 +190,33 @@ impl AppState {
     /// Whether `id` is saved.
     #[must_use]
     pub fn is_liked(&self, id: &TrackId) -> bool {
-        self.liked.with(|liked| liked.contains(id))
+        self.liked.with_value(id, |()| ()).is_some()
+    }
+
+    /// Whether `id` is saved, subscribing nothing. For a handler deciding what a press means.
+    #[must_use]
+    pub fn is_liked_untracked(&self, id: &TrackId) -> bool {
+        self.liked.contains_key(id)
+    }
+
+    /// Records that every one of `ids` is saved.
+    pub fn mark_liked(&self, ids: impl IntoIterator<Item = TrackId>) {
+        for id in ids {
+            if !self.liked.contains_key(&id) {
+                self.liked.insert(id, ());
+            }
+        }
+    }
+
+    /// Records whether `id` is saved, here only. Spotify is not told.
+    fn put_liked(&self, id: &TrackId, on: bool) {
+        if on {
+            if !self.liked.contains_key(id) {
+                self.liked.insert(id.clone(), ());
+            }
+        } else {
+            self.liked.remove(id);
+        }
     }
 
     /// Fills the window from the cache. Asks Spotify nothing.
@@ -215,7 +244,7 @@ impl AppState {
             let saved = services.cache.saved().await;
             if !saved.is_empty() {
                 state.liked_total.set(u32::try_from(saved.len()).unwrap_or(u32::MAX));
-                state.liked.update(|liked| liked.extend(saved.iter().cloned()));
+                state.mark_liked(saved.iter().cloned());
                 state.liked_known.update(|known| known.extend(saved));
             }
         });
@@ -408,15 +437,11 @@ impl AppState {
         let api = services.api.clone();
         spawn_local(async move {
             match api.saved_contains(&wanted).await {
-                Ok(answers) => state.liked.update(|liked| {
+                Ok(answers) => {
                     for (id, saved) in wanted.iter().zip(answers) {
-                        if saved {
-                            liked.insert(id.clone());
-                        } else {
-                            liked.remove(id);
-                        }
+                        state.put_liked(id, saved);
                     }
-                }),
+                }
                 Err(error) => {
                     tracing::warn!(%error, "cannot read which tracks are saved");
                     // Ask again next time this row is drawn.
@@ -435,13 +460,7 @@ impl AppState {
     /// Change the set first, so the heart answers the click. Put it back if Spotify refuses.
     pub fn set_liked(&self, services: &Services, id: TrackId, on: bool) {
         let state = *self;
-        self.liked.update(|liked| {
-            if on {
-                liked.insert(id.clone());
-            } else {
-                liked.remove(&id);
-            }
-        });
+        self.put_liked(&id, on);
         self.liked_known.update(|known| {
             known.insert(id.clone());
         });
@@ -467,13 +486,7 @@ impl AppState {
             if let Err(error) = result {
                 tracing::warn!(%error, %id, "cannot change the saved tracks");
                 // Spotify said no. Show what Spotify holds.
-                state.liked.update(|liked| {
-                    if on {
-                        liked.remove(&id);
-                    } else {
-                        liked.insert(id.clone());
-                    }
-                });
+                state.put_liked(&id, !on);
                 state.liked_total.update(|total| {
                     if on {
                         *total = total.saturating_sub(1);
@@ -497,6 +510,8 @@ pub struct Ui {
     pub router: Router,
     /// What the player is doing.
     pub playback: crate::player::state::PlaybackStore,
+    /// Which track is loaded, for the rows that ask whether it is theirs.
+    pub current: zgui::reactive::Selector<Option<TrackId>>,
 }
 
 /// The context a component reads.

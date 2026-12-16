@@ -42,9 +42,7 @@ pub fn Liked() -> impl IntoView {
                 app.state.liked_total.set(
                     u32::try_from(cached.len()).unwrap_or(u32::MAX),
                 );
-                app.state.liked.update(|liked| {
-                    liked.extend(cached.iter().map(|track| track.id.clone()));
-                });
+                app.state.mark_liked(cached.iter().map(|track| track.id.clone()));
                 app.state.liked_known.update(|known| {
                     known.extend(cached.iter().map(|track| track.id.clone()));
                 });
@@ -83,9 +81,7 @@ pub fn Liked() -> impl IntoView {
             }
 
             // Every track here is saved by definition.
-            app.state.liked.update(|liked| {
-                liked.extend(all.iter().map(|track| track.id.clone()));
-            });
+            app.state.mark_liked(all.iter().map(|track| track.id.clone()));
             app.state.liked_known.update(|known| {
                 known.extend(all.iter().map(|track| track.id.clone()));
             });

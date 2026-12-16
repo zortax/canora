@@ -1,8 +1,7 @@
 //! The rows a list of tracks is made of.
 //!
-//! A row shows a number, a title, an artist and a length. It shows a heart while the pointer is
-//! over it, and nothing else: the rasteriser plans one pass per icon, and a list that showed an
-//! icon on every row would spend the whole budget on hearts.
+//! A row shows a cover or a number, a title, an artist and a length. A saved track shows a filled
+//! heart; an unsaved one shows an open heart while the pointer is over it.
 //!
 //! One click plays. The framework declares a double-click event and never sends one, and this
 //! interface has nothing a first click could select, so a single click is what plays a track.
@@ -14,7 +13,7 @@
 use std::rc::Rc;
 
 use zgui::prelude::*;
-use zgui::reactive::RwSignal;
+use zgui::reactive::{Memo, RwSignal};
 use zgui::{component, view};
 use zgui_ui::prelude::*;
 
@@ -22,6 +21,7 @@ use crate::models::{Track, TrackId};
 use crate::player::PlayContext;
 use crate::ui::format;
 use crate::ui::icons::{IconProps, IconSize, art};
+use crate::ui::like::LikeButtonProps;
 use crate::ui::router::Route;
 use crate::ui::Erase;
 use crate::ui::art::ArtProps;
@@ -37,6 +37,11 @@ const OVERSCAN: usize = 6;
 ///
 /// Only the rows on the screen are built. A playlist of ten thousand tracks costs the same as one
 /// of thirty.
+///
+/// The list keys its rows by position, and a row is built once. So each row watches which track
+/// sits at its position and builds itself again when that changes: a list read again with the
+/// same length shows the new tracks at once, rather than after they have been scrolled away and
+/// back.
 #[component]
 pub fn Tracklist(
     /// The tracks to show.
@@ -59,23 +64,30 @@ pub fn Tracklist(
             label = "Tracks",
             class = "list",
             row = move |index: usize| {
-                // The list itself, and nothing lifted out of it. A row is mounted every row-height
-                // of travel, and taking the track by value copied its name, its artists and its
-                // album's covers on every one of them — for a track the list handed to the same row
-                // already holds.
-                let all = tracks.get();
-                if index >= all.len() {
-                    return ().any();
+                // Which track sits here, compared by identifier. Only a different track rebuilds
+                // the row; a page arriving behind it leaves it alone.
+                let here = Memo::new(move |_| {
+                    tracks.with(|tracks| tracks.get(index).map(|track| track.id.clone()))
+                });
+                move || {
+                    if here.get().is_none() {
+                        return ().any();
+                    }
+                    // The list itself, and nothing lifted out of it. A row is mounted every
+                    // row-height of travel, and taking the track by value copied its name, its
+                    // artists and its album's covers on every one of them.
+                    let all = tracks.get_untracked();
+                    view! {
+                        TrackRow(
+                            index = index,
+                            all = all,
+                            tracks = tracks,
+                            context = context.get_untracked(),
+                            album_numbers = album_numbers
+                        )
+                    }
+                    .any()
                 }
-                view! {
-                    TrackRow(
-                        index = index,
-                        all = all,
-                        context = context.get(),
-                        album_numbers = album_numbers
-                    )
-                }
-                .any()
             }
         )
     }
@@ -86,8 +98,12 @@ pub fn Tracklist(
 pub fn TrackRow(
     /// Where it sits in the list.
     index: usize,
-    /// The whole list. This row is `all[index]`, and playing it plays the rest.
+    /// The list as it was when the row was built. The row draws `all[index]`.
     all: Rc<Vec<Track>>,
+    /// The list as it is now. A press reads it, so a row built before the last page arrived still
+    /// plays the whole list.
+    #[prop(into)]
+    tracks: Signal<Rc<Vec<Track>>, zgui::reactive::LocalStorage>,
     /// Where the list came from.
     context: PlayContext,
     /// Whether to show the number of the track on its album.
@@ -97,6 +113,7 @@ pub fn TrackRow(
     let app = ui();
     let state = app.state;
     let playback = app.playback;
+    let current = app.current.clone();
 
     // Borrowed for the length of this build. Everything below takes the one field it needs, so a
     // mount copies a title and a line of artists rather than the whole record twice over.
@@ -107,34 +124,14 @@ pub fn TrackRow(
 
     let id = track.id.clone();
     let playing = Signal::derive_local({
-        let id = id.clone();
-        move || playback.current_id().as_ref() == Some(&id)
+        let id = Some(id.clone());
+        move || current.is_selected(&id)
     });
-
-    let liked = Binding::controlled(
-        Signal::derive_local({
-            let id = id.clone();
-            move || state.is_liked(&id)
-        }),
-        {
-            let app = app.clone();
-            let id = id.clone();
-            move |on: bool| app.state.set_liked(&app.services, id.clone(), on)
-        },
-    );
-
-    // A saved track keeps its heart on show. An unsaved one draws it open, and only under the
-    // pointer.
+    // Audio running on this row, rather than merely loaded on it.
+    let running = Signal::derive_local(move || playing.get() && playback.status.get().is_playing());
     let is_liked = Signal::derive_local({
         let id = id.clone();
         move || state.is_liked(&id)
-    });
-    let heart = Signal::derive_local(move || {
-        if is_liked.get() {
-            art::HEART
-        } else {
-            art::HEART_LINE
-        }
     });
 
     let number = if album_numbers {
@@ -149,14 +146,29 @@ pub fn TrackRow(
     // names as one line and offers a link only when there is no question which artist it means.
     let lone_artist = (track.artists.len() == 1).then(|| track.artists[0].id.clone());
 
+    // Plays the list from here, reading the list as it is at the press. A press on the track
+    // that is already loaded holds or resumes it rather than starting it again.
     let play: Rc<dyn Fn()> = {
         let app = app.clone();
         let context = context.clone();
-        let all = Rc::clone(&all);
+        let id = id.clone();
         Rc::new(move || {
-            app.services
-                .player
-                .play_tracks((*all).clone(), index, context.clone());
+            if playing.get_untracked() {
+                app.services.player.toggle_play();
+                return;
+            }
+            let all = tracks.get_untracked();
+            // The row was built from an older list. Play the track it shows, wherever it now is.
+            let at = if all.get(index).is_some_and(|it| it.id == id) {
+                Some(index)
+            } else {
+                all.iter().position(|it| it.id == id)
+            };
+            if let Some(at) = at {
+                app.services
+                    .player
+                    .play_tracks((*all).clone(), at, context.clone());
+            }
         })
     };
 
@@ -176,6 +188,10 @@ pub fn TrackRow(
         view! { text(class = "trk__artist") {{artist_line.clone()}} }.any()
     };
 
+    // What the row that plays carries in place of its number: a wave while audio runs, and the
+    // play mark while it is held.
+    let sign = Signal::derive_local(move || if running.get() { art::WAVE } else { art::PLAY });
+
     // A playlist shows the cover of each track. An album shows numbers: every track there
     // carries the same cover, and twelve copies of it say less than 1 to 12.
     let lead = if album_numbers {
@@ -183,7 +199,7 @@ pub fn TrackRow(
             box(class = "trk__mark") {
                 text(class = "trk__num") {{number.clone()}}
                 box(class = "trk__sign") {
-                    Icon(svg = art::PLAY, size = IconSize::Xs)
+                    Icon(svg = sign, size = IconSize::Xs)
                 }
             }
         }
@@ -201,7 +217,7 @@ pub fn TrackRow(
             Art(images = Signal::stored_local(images), class = "art art-row", want = 64)
             box(class = "trk__mark trk__mark-over") {
                 box(class = "trk__sign") {
-                    Icon(svg = art::PLAY, size = IconSize::Xs)
+                    Icon(svg = sign, size = IconSize::Xs)
                 }
             }
         }
@@ -209,10 +225,25 @@ pub fn TrackRow(
     };
 
     let on_row = play.clone();
-    // The menu's copy is taken when the menu opens, not when the row mounts: the content is built
-    // behind a presence gate, and a right-click is rare next to a row that arrives every
-    // row-height of a scroll.
-    let menu_list = Rc::clone(&all);
+    let heart_id = Signal::stored_local(Some(id.clone()));
+    let menu = {
+        let id = id.clone();
+        move || {
+            let found = tracks.with_untracked(|all| {
+                all.get(index)
+                    .filter(|it| it.id == id)
+                    .or_else(|| all.iter().find(|it| it.id == id))
+                    .cloned()
+            });
+            match found {
+                Some(track) => view! {
+                    TrackMenu(track = track, context = context.clone(), play = play.clone())
+                }
+                .any(),
+                None => ().any(),
+            }
+        }
+    };
     view! {
         ContextMenu {
             ContextMenuTrigger {
@@ -237,25 +268,15 @@ pub fn TrackRow(
                         text(class = "trk__title") {{title.clone()}}
                         {artist_view}
                     }
-                    row(class = "trk__acts", on:click:stop = move |_| {}) {
-                        Toggle(
-                            pressed = liked,
-                            size = ToggleSize::Sm,
-                            class = "trk__like",
-                            a11y:label = "Save to your library"
-                        ) {
-                            Icon(svg = heart, size = IconSize::Xs)
-                        }
+                    row(class = "trk__acts") {
+                        LikeButton(id = heart_id, class = "trk__like")
                     }
                     text(class = "trk__time") {{length.clone()}}
                 }
             }
             ContextMenuContent {
-                TrackMenu(
-                    track = menu_list[index].clone(),
-                    context = context.clone(),
-                    play = play.clone()
-                )
+                // The menu is built when it opens, so it reads the list as it is then.
+                {menu()}
             }
         }
     }

@@ -9,6 +9,7 @@ use zgui_ui::prelude::*;
 
 use crate::player::RepeatMode;
 use crate::ui::art::ArtProps;
+use crate::ui::like::LikeButtonProps;
 use crate::ui::queue::QueueButtonProps;
 use crate::ui::format;
 use crate::ui::icons::{IconProps, IconSize, art};
@@ -24,7 +25,6 @@ const TICK: Duration = Duration::from_millis(250);
 pub fn PlayerBar() -> impl IntoView {
     let app = ui();
     let playback = app.playback;
-    let state = app.state;
 
     // Wake whatever draws the position, four times a second. The engine reports twice a second,
     // and the rest is read from the clock.
@@ -72,30 +72,8 @@ pub fn PlayerBar() -> impl IntoView {
     let playing = Signal::derive_local(move || playback.status.get().is_playing());
     let has_track = Signal::derive_local(move || playback.playing.with(Option::is_some));
 
-    let liked = Binding::controlled(
-        Signal::derive_local(move || {
-            playback
-                .current_id()
-                .map(|id| state.is_liked(&id))
-                .unwrap_or(false)
-        }),
-        {
-            let app = app.clone();
-            move |on: bool| {
-                if let Some(id) = app.playback.current_id() {
-                    app.state.set_liked(&app.services, id, on);
-                }
-            }
-        },
-    );
-
-    let shuffle = Binding::controlled(
-        Signal::derive_local(move || playback.shuffle.get()),
-        {
-            let app = app.clone();
-            move |on: bool| app.services.player.set_shuffle(on)
-        },
-    );
+    // The heart follows whatever is loaded.
+    let current = Signal::derive_local(move || playback.current_id());
 
     let volume_mark = Signal::derive_local(move || {
         let level = playback.volume.get();
@@ -115,12 +93,27 @@ pub fn PlayerBar() -> impl IntoView {
 
     view! {
         row(class = "bar") {
-            NowPlaying(liked = liked)
+            NowPlaying(current = current)
 
             column(class = "bar__mid") {
                 row(class = "bar__keys") {
-                    Toggle(pressed = shuffle, size = ToggleSize::Sm, a11y:label = "Shuffle") {
-                        Icon(svg = art::SHUFFLE, size = IconSize::Sm)
+                    // The two modes are ghost buttons that turn the primary colour while on. Neither
+                    // takes a background: a filled square reads as pressed, not as a mode.
+                    Button(
+                        variant = ButtonVariant::Ghost,
+                        size = ButtonSize::IconSm,
+                        class = "bar__mode",
+                        class:bar__mode-on = move || playback.shuffle.get(),
+                        disabled = Signal::derive_local(move || !has_track.get()),
+                        on:click = {
+                            let app = app.clone();
+                            move |_| {
+                                let on = !app.playback.shuffle.get_untracked();
+                                app.services.player.set_shuffle(on);
+                            }
+                        }
+                    ) {
+                        Icon(svg = art::SHUFFLE, size = IconSize::Sm, label = "Shuffle")
                     }
                     Button(
                         variant = ButtonVariant::Ghost,
@@ -163,8 +156,9 @@ pub fn PlayerBar() -> impl IntoView {
                     Button(
                         variant = ButtonVariant::Ghost,
                         size = ButtonSize::IconSm,
-                        class = "bar__rep",
-                        class:bar__rep-on = move || playback.repeat.get() != RepeatMode::Off,
+                        class = "bar__mode",
+                        class:bar__mode-on = move || playback.repeat.get() != RepeatMode::Off,
+                        disabled = Signal::derive_local(move || !has_track.get()),
                         on:click = {
                             let app = app.clone();
                             move |_| {
@@ -211,8 +205,9 @@ pub fn PlayerBar() -> impl IntoView {
 /// What is playing, on the left of the bar.
 #[component]
 fn NowPlaying(
-    /// Whether the track that is playing is saved.
-    liked: Binding<bool>,
+    /// Which track is loaded.
+    #[prop(into)]
+    current: Signal<Option<crate::models::TrackId>, zgui::reactive::LocalStorage>,
 ) -> impl IntoView {
     let app = ui();
     let playback = app.playback;
@@ -246,8 +241,6 @@ fn NowPlaying(
         })
     });
 
-    let has_track = Signal::derive_local(move || playback.playing.with(Option::is_some));
-
     view! {
         row(class = "bar__now") {
             Art(images = images, class = "art art-bar", want = 64)
@@ -277,23 +270,7 @@ fn NowPlaying(
                     }
                 ) {{move || artist.get()}}
             }
-            {move || {
-                if has_track.get() {
-                    view! {
-                        Toggle(
-                            pressed = liked,
-                            size = ToggleSize::Sm,
-                            class = "bar__like",
-                            a11y:label = "Save to your library"
-                        ) {
-                            Icon(svg = art::HEART, size = IconSize::Xs)
-                        }
-                    }
-                    .any()
-                } else {
-                    ().any()
-                }
-            }}
+            LikeButton(id = current, class = "bar__like")
         }
     }
 }
