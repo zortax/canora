@@ -451,8 +451,9 @@ impl Cache {
         }
     }
 
-    /// Replaces the tracks of one list.
-    pub async fn put_tracks(&self, list: &ListKey, tracks: &[Track]) {
+    /// Replaces the tracks of one list. Says whether they were kept: a list that was not must
+    /// not be marked as read, or it would pass for current until Spotify changes it.
+    pub async fn put_tracks(&self, list: &ListKey, tracks: &[Track]) -> bool {
         let key = list.as_str();
         let result = async {
             let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
@@ -480,9 +481,10 @@ impl Cache {
         }
         .await;
 
-        if let Err(error) = result {
+        if let Err(error) = &result {
             tracing::warn!(%error, "cannot keep the tracks");
         }
+        result.is_ok()
     }
 
     // -- who is signed in ----------------------------------------------------------------------
@@ -878,8 +880,9 @@ impl Cache {
     pub async fn put_album(&self, album: &Album, tracks: &[Track]) {
         self.put_albums(std::slice::from_ref(album)).await;
         let list = ListKey::Album(album.id.0.clone());
-        self.put_tracks(&list, tracks).await;
-        self.mark_fetched(&list.as_str(), "").await;
+        if self.put_tracks(&list, tracks).await {
+            self.mark_fetched(&list.as_str(), "").await;
+        }
     }
 
     /// Keeps the albums, without their tracks.
@@ -985,8 +988,9 @@ impl Cache {
             return;
         }
         let list = ListKey::Artist(artist.id.0.clone());
-        self.put_tracks(&list, top).await;
-        self.mark_fetched(&list.as_str(), "").await;
+        if self.put_tracks(&list, top).await {
+            self.mark_fetched(&list.as_str(), "").await;
+        }
     }
 
 }

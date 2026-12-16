@@ -25,6 +25,9 @@ use crate::models::{
 };
 use crate::session::SessionCell;
 
+/// How long a reading waits for the session before it goes on without.
+const SESSION_WAIT: Duration = Duration::from_secs(8);
+
 /// How soon the library may be asked about again, unless asked by hand.
 const LIBRARY_GAP: Duration = Duration::from_secs(60);
 
@@ -98,6 +101,10 @@ pub struct Library {
     /// Whether the session is connected. A reading waits for it: one sent earlier fails, and
     /// its fallback reads the slow way what the session would have answered in one request.
     live: tokio::sync::watch::Sender<bool>,
+    /// Where readings run. A reading is a task of its own, not part of the view that asked: a
+    /// view that closes mid-write would otherwise leave a transaction open and the database
+    /// locked until its connection is next used.
+    runtime: Option<tokio::runtime::Handle>,
 }
 
 impl Library {
@@ -109,6 +116,10 @@ impl Library {
         radio: Arc<Radio>,
     ) -> Arc<Self> {
         let (changes, _) = broadcast::channel(64);
+        let runtime = tokio::runtime::Handle::try_current().ok();
+        if runtime.is_none() {
+            tracing::warn!("no runtime to read the library on; readings run where they are asked");
+        }
         Arc::new(Self {
             session,
             api,
@@ -117,7 +128,23 @@ impl Library {
             changes,
             flights: Mutex::new(HashMap::new()),
             live: tokio::sync::watch::Sender::new(false),
+            runtime,
         })
+    }
+
+    /// Starts `work` as a task of its own, now, and hands back its result once it is done.
+    /// Dropping what this returns leaves the work running.
+    fn start<T: Send + 'static>(
+        &self,
+        work: impl Future<Output = Result<T, String>> + Send + 'static,
+    ) -> BoxFuture<'static, Result<T, String>> {
+        match &self.runtime {
+            Some(runtime) => {
+                let task = runtime.spawn(work);
+                async move { task.await.map_err(|it| it.to_string())? }.boxed()
+            }
+            None => work.boxed(),
+        }
     }
 
     /// Records that the session came up or went away.
@@ -125,10 +152,11 @@ impl Library {
         self.live.send_replace(live);
     }
 
-    /// Waits until the session is connected.
+    /// Waits until the session is connected, or a few seconds at most. A session that does not
+    /// come up leaves the reading to its Web API fallback, which still works without it.
     async fn ready(&self) {
         let mut live = self.live.subscribe();
-        let _ = live.wait_for(|live| *live).await;
+        let _ = tokio::time::timeout(SESSION_WAIT, live.wait_for(|live| *live)).await;
     }
 
     /// Every change from now on.
@@ -150,7 +178,7 @@ impl Library {
             let mut flights = self.flights.lock().unwrap_or_else(|it| it.into_inner());
             flights
                 .entry(key.clone())
-                .or_insert_with(|| work.boxed().shared())
+                .or_insert_with(|| self.start(work).shared())
                 .clone()
         };
         let result = flight.clone().await;
@@ -289,7 +317,9 @@ impl Library {
             None => (self.web_playlist(id).await?, String::new()),
         };
 
-        self.cache.put_tracks(&ListKey::Playlist(key.clone()), &tracks).await;
+        if !self.cache.put_tracks(&ListKey::Playlist(key.clone()), &tracks).await {
+            return Err("cannot keep the playlist".to_owned());
+        }
         self.cache.mark_fetched(&key, &version).await;
         self.announce(Change::List(key));
         Ok(())
@@ -459,7 +489,7 @@ impl Library {
             .await
             .map_err(|it| it.to_string())?;
         let added = self.tracks(std::slice::from_ref(track)).await;
-        self.edit_playlist(id, |tracks| tracks.extend(added)).await;
+        self.edit_playlist(id, 1, |tracks| tracks.extend(added)).await;
         Ok(())
     }
 
@@ -473,7 +503,7 @@ impl Library {
             .remove_tracks(id, std::slice::from_ref(track), None)
             .await
             .map_err(|it| it.to_string())?;
-        self.edit_playlist(id, |tracks| tracks.retain(|it| it.id != *track))
+        self.edit_playlist(id, -1, |tracks| tracks.retain(|it| it.id != *track))
             .await;
         Ok(())
     }
@@ -482,7 +512,14 @@ impl Library {
     ///
     /// Spotify takes a moment to agree with itself, so the copy is not read again now. The
     /// playlist's revision changes with the edit, and the next check reads it once it has.
-    async fn edit_playlist(&self, id: &PlaylistId, edit: impl FnOnce(&mut Vec<Track>)) {
+    ///
+    /// `change` is the count's change for a playlist whose tracks were never read here.
+    async fn edit_playlist(
+        &self,
+        id: &PlaylistId,
+        change: i64,
+        edit: impl FnOnce(&mut Vec<Track>),
+    ) {
         let key = id.0.clone();
         let list = ListKey::Playlist(key.clone());
         let mut total = None;
@@ -491,22 +528,25 @@ impl Library {
             let mut tracks = self.cache.tracks(&list).await;
             edit(&mut tracks);
             total = Some(tracks.len());
-            self.cache.put_tracks(&list, &tracks).await;
-            self.announce(Change::List(key));
+            if self.cache.put_tracks(&list, &tracks).await {
+                self.announce(Change::List(key));
+            }
         }
-        if let Some(total) = total {
-            let mut playlist = None;
-            for it in self.cache.playlists().await {
-                if it.id.as_ref() == Some(id) {
-                    playlist = Some(it);
-                    break;
-                }
+        let mut playlist = None;
+        for it in self.cache.playlists().await {
+            if it.id.as_ref() == Some(id) {
+                playlist = Some(it);
+                break;
             }
-            if let Some(mut playlist) = playlist {
-                playlist.total_tracks = u32::try_from(total).unwrap_or(u32::MAX);
-                self.cache.put_playlist(&playlist).await;
-                self.announce(Change::Library);
-            }
+        }
+        if let Some(mut playlist) = playlist {
+            let total = total.map_or_else(
+                || (i64::from(playlist.total_tracks) + change).max(0),
+                |it| i64::try_from(it).unwrap_or(i64::MAX),
+            );
+            playlist.total_tracks = u32::try_from(total).unwrap_or(u32::MAX);
+            self.cache.put_playlist(&playlist).await;
+            self.announce(Change::Library);
         }
     }
 
@@ -563,7 +603,13 @@ impl Library {
     }
 
     /// One album and its tracks. Albums do not change, so one reading serves for good.
-    pub async fn album(&self, id: &AlbumId) -> Result<(Album, Vec<Track>), String> {
+    pub async fn album(self: &Arc<Self>, id: &AlbumId) -> Result<(Album, Vec<Track>), String> {
+        let this = self.clone();
+        let id = id.clone();
+        self.start(async move { this.read_album(&id).await }).await
+    }
+
+    async fn read_album(&self, id: &AlbumId) -> Result<(Album, Vec<Track>), String> {
         if let Some(found) = self.cache.album(id).await {
             return Ok(found);
         }
@@ -588,6 +634,17 @@ impl Library {
 
     /// One artist, their releases and their most played tracks, read again once a day.
     pub async fn artist(
+        self: &Arc<Self>,
+        id: &ArtistId,
+        why: Why,
+    ) -> Result<(Artist, Vec<Album>, Vec<Track>), String> {
+        let this = self.clone();
+        let id = id.clone();
+        self.start(async move { this.read_artist(&id, why).await })
+            .await
+    }
+
+    async fn read_artist(
         &self,
         id: &ArtistId,
         why: Why,
@@ -657,7 +714,14 @@ impl Library {
     }
 
     /// The station built around `seed`, with `seed` first, read again every few hours.
-    pub async fn radio(&self, seed: &TrackId, why: Why) -> Result<Vec<Track>, String> {
+    pub async fn radio(self: &Arc<Self>, seed: &TrackId, why: Why) -> Result<Vec<Track>, String> {
+        let this = self.clone();
+        let seed = seed.clone();
+        self.start(async move { this.read_radio(&seed, why).await })
+            .await
+    }
+
+    async fn read_radio(&self, seed: &TrackId, why: Why) -> Result<Vec<Track>, String> {
         let list = ListKey::Radio(seed.0.clone());
         let key = list.as_str();
         if why == Why::Open && self.cache.list_state(&key).await.fetched_within(RADIO_AGE) {
@@ -675,8 +739,9 @@ impl Library {
                 .map_err(|it| it.to_string())?,
         );
         let tracks = self.tracks(&ids).await;
-        self.cache.put_tracks(&list, &tracks).await;
-        self.cache.mark_fetched(&key, "").await;
+        if self.cache.put_tracks(&list, &tracks).await {
+            self.cache.mark_fetched(&key, "").await;
+        }
         Ok(tracks)
     }
 }

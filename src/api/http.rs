@@ -175,8 +175,9 @@ impl Http {
                     tracing::warn!(?wait, %url, "rate limited");
                     self.hold_off(wait);
                 }
-                // Spotify's own fault, usually passing. Go again once, a moment later.
-                500 | 502 | 503 | 504 if !failed => {
+                // Spotify's own fault, usually passing. Go again once, a moment later. Only a
+                // read: an edit Spotify carried out before failing would be made twice.
+                500 | 502 | 503 | 504 if !failed && matches!(method, Method::Get) => {
                     failed = true;
                     let wait = Duration::from_millis(400 + rand::random_range(0..400));
                     tracing::info!(%status, %url, "Spotify failed, trying again");
