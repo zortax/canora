@@ -38,7 +38,6 @@
     .icon-xs { width: 12px; height: 12px; }
     .icon-sm { width: 14px; height: 14px; }
     .icon-md { width: 16px; height: 16px; }
-    .icon-lg { width: 22px; height: 22px; }
 
     /* -- the window ------------------------------------------------------------------------ */
 
@@ -51,23 +50,6 @@
     /* The page stops level with the bar's lower edge: what scrolls runs frosted under the bar
        but never shows, cut off, in the strip between the bar and the window's edge. */
     .app__view { flex: 1 1 0; min-height: 0; overflow: hidden; margin-bottom: var(--bar-gap); }
-
-    /* -- what the window shows while it connects ------------------------------------------- */
-
-    .gate {
-        width: 100%;
-        height: 100%;
-        align-items: center;
-        justify-content: center;
-        gap: var(--zui-space-sm);
-        color: var(--zui-color-muted-foreground);
-    }
-    .gate__name {
-        font-size: var(--zui-type-size-xl);
-        font-weight: 600;
-        color: var(--zui-color-foreground);
-    }
-    .gate__note { font-size: var(--zui-type-size-sm); }
 
     /* -- the panel on the left -------------------------------------------------------------- */
 
@@ -182,18 +164,6 @@
     .side__rows { gap: 1px; }
     .side__item-in { padding-left: var(--zui-space-lg); }
 
-    .side__foot {
-        align-items: center;
-        gap: var(--zui-space-sm);
-        padding-top: var(--zui-space-sm);
-    }
-    .side__who {
-        flex: 1 1 auto;
-        min-width: 0;
-        text-wrap-mode: nowrap;
-        font-size: var(--zui-type-size-xs);
-        color: var(--zui-color-muted-foreground);
-    }
 
     /* -- the strip above the main area ------------------------------------------------------ */
 

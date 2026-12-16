@@ -8,7 +8,7 @@ use zgui::reactive::RwSignal;
 use zgui::{component, view};
 use zgui_ui::prelude::*;
 
-use crate::models::{ImageRef, LibraryNode, Playlist, PlaylistKind};
+use crate::models::{ImageRef, LibraryNode, Playlist};
 use crate::player::PlayContext;
 use crate::ui::Erase;
 use crate::ui::art::ArtProps;
@@ -285,7 +285,6 @@ fn playlist_link(router: Router, playlist: &Playlist, nested: bool) -> Option<zg
         format::SIDEBAR
     };
     let name = format::truncate(&playlist.name, budget).into_owned();
-    let owned = matches!(playlist.kind, PlaylistKind::Owned);
     let playback = ui().playback;
     let context = PlayContext::Playlist(id);
     let plays = Signal::derive_local(move || playback.plays_from(&context));
@@ -297,7 +296,6 @@ fn playlist_link(router: Router, playlist: &Playlist, nested: bool) -> Option<zg
                 class = "side__item",
                 class:side__item-in = move || nested,
                 class:side__item-on = move || router.current() == route,
-                class:side__item-own = move || owned,
                 tabindex = Focus::Sequential,
                 on:click = move |_| router.go(target.clone())
             ) {
