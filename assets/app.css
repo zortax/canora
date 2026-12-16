@@ -48,7 +48,9 @@
     .app { width: 100%; height: 100%; }
     .app__body { width: 100%; height: 100%; min-height: 0; }
     .app__main { flex: 1 1 0; min-width: 0; min-height: 0; }
-    .app__view { flex: 1 1 0; min-height: 0; overflow: hidden; }
+    /* The page stops level with the bar's lower edge: what scrolls runs frosted under the bar
+       but never shows, cut off, in the strip between the bar and the window's edge. */
+    .app__view { flex: 1 1 0; min-height: 0; overflow: hidden; margin-bottom: var(--bar-gap); }
 
     /* -- what the window shows while it connects ------------------------------------------- */
 
@@ -457,7 +459,7 @@
         gap: var(--zui-space-lg);
         flex: 1 1 0;
         min-height: 0;
-        padding: 0 var(--zui-space-md) calc(var(--bar) + var(--bar-gap) * 2);
+        padding: 0 var(--zui-space-md) calc(var(--bar) + var(--bar-gap));
     }
     .search__lead { gap: var(--zui-space-lg); align-items: flex-start; }
     .search__top { flex: 0 0 auto; width: 220px; gap: var(--zui-space-sm); }
@@ -481,10 +483,10 @@
     .list {
         flex: 1 1 0;
         min-height: 0;
-        padding-bottom: calc(var(--bar) + var(--bar-gap) * 2);
+        padding-bottom: calc(var(--bar) + var(--bar-gap));
     }
     .list .trk { margin: 0 var(--zui-space-md); }
-    .grid { padding-bottom: calc(var(--bar) + var(--bar-gap) * 2); }
+    .grid { padding-bottom: calc(var(--bar) + var(--bar-gap)); }
 
     /* The last column is a fixed width, so every duration lines up. The actions sit in a
        column of their own rather than between the title and the time, which is what used to
