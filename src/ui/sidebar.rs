@@ -322,22 +322,70 @@ fn playlist_link(router: Router, playlist: &Playlist, nested: bool) -> Option<zg
     let plays = Signal::derive_local(move || playback.plays_from(&context));
     let images: Vec<ImageRef> = playlist.images.clone();
 
+    let editable = playlist.kind.is_editable();
+    let which = RwSignal::new_local(playlist.id.clone()?.0);
+
+    // A right press offers what the playlist's own page offers: play it, and, for one this
+    // person owns, rename or delete it.
+    let menu = move || {
+        let state = ui().state;
+        let id = move || crate::models::PlaylistId(which.get_untracked());
+        let edits = if editable {
+            view! {
+                MenuSeparator() {}
+                MenuItem(on_select = UnsyncCallback::new(move |()| {
+                    state.renaming.set(Some(id()));
+                })) {
+                    Icon(svg = art::RENAME, size = IconSize::Xs)
+                    "Rename"
+                }
+                MenuItem(
+                    destructive = true,
+                    on_select = UnsyncCallback::new(move |()| state.deleting.set(Some(id())))
+                ) {
+                    Icon(svg = art::REMOVE, size = IconSize::Xs)
+                    "Delete"
+                }
+            }
+            .any()
+        } else {
+            ().any()
+        };
+        view! {
+            MenuItem(on_select = UnsyncCallback::new(move |()| {
+                crate::ui::edit::play_playlist(id());
+            })) {
+                Icon(svg = art::PLAY, size = IconSize::Xs)
+                "Play"
+            }
+            {edits}
+        }
+        .any()
+    };
+
     Some(
         view! {
-            control(
-                class = "side__item",
-                class:side__item-in = move || nested,
-                class:side__item-on = move || router.current() == route,
-                tabindex = Focus::Sequential,
-                on:click = move |_| router.go(target.clone())
-            ) {
-                Art(
-                    images = Signal::stored_local(images.clone()),
-                    class = "art side__art",
-                    want = 64
-                )
-                text(class = "side__text") {{name.clone()}}
-                {move || playing_mark(plays.get())}
+            ContextMenu {
+                ContextMenuTrigger {
+                    control(
+                        class = "side__item",
+                        class:side__item-in = move || nested,
+                        class:side__item-on = move || router.current() == route,
+                        tabindex = Focus::Sequential,
+                        on:click = move |_| router.go(target.clone())
+                    ) {
+                        Art(
+                            images = Signal::stored_local(images.clone()),
+                            class = "art side__art",
+                            want = 64
+                        )
+                        text(class = "side__text") {{name.clone()}}
+                        {move || playing_mark(plays.get())}
+                    }
+                }
+                ContextMenuContent {
+                    {menu()}
+                }
             }
         }
         .any(),

@@ -2,6 +2,7 @@
 
 pub mod art;
 pub mod cards;
+pub mod edit;
 pub mod format;
 pub mod icons;
 pub mod like;

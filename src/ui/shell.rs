@@ -10,6 +10,7 @@ use zgui_ui::prelude::*;
 use zgui_ui_tokens::prelude::*;
 
 use crate::ui::Erase;
+use crate::ui::edit::PlaylistDialogsProps;
 use crate::ui::icons::{IconProps, IconSize, art};
 use crate::ui::player::PlayerBarProps;
 use crate::ui::router::Route;
@@ -110,6 +111,7 @@ pub fn Shell(
             }
             PlayerBar()
             ResizeEdges()
+            PlaylistDialogs()
         }
     }
 }

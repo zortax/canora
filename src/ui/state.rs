@@ -69,6 +69,10 @@ pub struct AppState {
     /// Whether the dialog that makes a playlist is open, and the track to put in it once made,
     /// when a track's menu opened it.
     pub new_playlist: RwSignal<Option<Option<TrackId>>, LocalStorage>,
+    /// The playlist the rename dialog is open for, if it is.
+    pub renaming: RwSignal<Option<crate::models::PlaylistId>, LocalStorage>,
+    /// The playlist the delete dialog is open for, if it is.
+    pub deleting: RwSignal<Option<crate::models::PlaylistId>, LocalStorage>,
     /// Whether the library is being read again.
     pub syncing: RwSignal<bool, LocalStorage>,
     /// Whether the account is within reach.
@@ -110,6 +114,8 @@ impl AppState {
             query: RwSignal::new_local(String::new()),
             search_tab: RwSignal::new_local("all".to_owned()),
             new_playlist: RwSignal::new_local(None),
+            renaming: RwSignal::new_local(None),
+            deleting: RwSignal::new_local(None),
             syncing: RwSignal::new_local(false),
             link: RwSignal::new_local(Link::default()),
             linking: RwSignal::new_local(false),

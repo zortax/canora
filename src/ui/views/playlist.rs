@@ -13,7 +13,6 @@ use crate::player::PlayContext;
 use crate::ui::Erase;
 use crate::ui::format;
 use crate::ui::icons::{IconProps, IconSize, art};
-use crate::ui::router::Route;
 use crate::ui::state::ui;
 use crate::ui::track::TracklistProps;
 use crate::ui::views::ListStatusProps;
@@ -110,7 +109,7 @@ pub fn PlaylistView(
             ) {
                 {move || {
                     if editable.get() {
-                        view! { PlaylistMenu(id = id.clone(), playlist = playlist) }.any()
+                        view! { PlaylistMenu(id = id.clone()) }.any()
                     } else {
                         ().any()
                     }
@@ -131,163 +130,37 @@ pub fn PlaylistView(
     }
 }
 
-/// What may be done to a playlist this person owns.
-///
-/// Every callback here reads its playlist from a signal and the services from context, so each one
-/// captures nothing but copyable handles. A menu is rebuilt on every open, and a callback that
-/// held anything else could not be built twice.
+/// What may be done to a playlist this person owns. The dialogs it opens live at the shell.
 #[component]
 fn PlaylistMenu(
     /// Which playlist.
     id: PlaylistId,
-    /// What is known about it.
-    playlist: Signal<Option<Playlist>, zgui::reactive::LocalStorage>,
 ) -> impl IntoView {
+    let state = ui().state;
     let which = RwSignal::new_local(id);
-    let renaming = RwSignal::new_local(false);
-    let confirming = RwSignal::new_local(false);
-    let name = RwSignal::new_local(String::new());
-
-    let start_rename = move |()| {
-        name.set(playlist.with(|it| it.as_ref().map(|it| it.name.clone()).unwrap_or_default()));
-        renaming.set(true);
-    };
-
-    let commit_rename = move || {
-        let wanted = name.get_untracked().trim().to_owned();
-        let id = which.get_untracked();
-        if wanted.is_empty() {
-            return;
-        }
-        renaming.set(false);
-
-        let app = ui();
-        // Show the new name at once, and put the old one back if Spotify refuses.
-        let previous = playlist.with_untracked(|it| it.as_ref().map(|it| it.name.clone()));
-        set_name(app.state, &id, &wanted);
-
-        let services = app.services.clone();
-        let state = app.state;
-        zgui::reactive::spawn_detached(async move {
-            match services.api.rename_playlist(&id, &wanted).await {
-                // Keep the new name, so the next start shows it before the rootlist is read.
-                Ok(_) => {
-                    if let Some(found) = state.known_playlist(&id) {
-                        services.cache.put_playlist(&found).await;
-                    }
-                }
-                Err(error) => {
-                    tracing::warn!(%error, %id, "cannot rename the playlist");
-                    crate::ui::notify::failed("Could not rename the playlist", &error);
-                    if let Some(previous) = previous {
-                        set_name(state, &id, &previous);
-                    }
-                }
-            }
-        });
-    };
-
-    let delete = move |()| {
-        let id = which.get_untracked();
-        let app = ui();
-        let services = app.services.clone();
-        let state = app.state;
-        let router = app.router;
-        zgui::reactive::spawn_detached(async move {
-            match services.api.unfollow_playlist(&id).await {
-                Ok(()) => {
-                    services.cache.remove_playlist(&id).await;
-                    state
-                        .playlists
-                        .update(|playlists| playlists.retain(|it| it.id.as_ref() != Some(&id)));
-                    router.go(Route::Liked);
-                }
-                Err(error) => {
-                    tracing::warn!(%error, %id, "cannot remove the playlist");
-                    crate::ui::notify::failed("Could not remove the playlist", &error);
-                }
-            }
-        });
-    };
-
-    let field = Binding::controlled(
-        Signal::derive_local(move || name.get()),
-        move |text: String| name.set(text),
-    );
-
     view! {
         DropdownMenu {
             DropdownMenuTrigger(variant = ButtonVariant::Ghost, size = ButtonSize::IconSm) {
                 Icon(svg = art::ELLIPSIS, size = IconSize::Sm, label = "More")
             }
             DropdownMenuContent {
-                MenuItem(on_select = UnsyncCallback::new(start_rename)) {
+                MenuItem(on_select = UnsyncCallback::new(move |()| {
+                    state.renaming.set(Some(which.get_untracked()));
+                })) {
                     Icon(svg = art::RENAME, size = IconSize::Xs)
                     "Rename"
                 }
                 MenuSeparator()
                 MenuItem(
                     destructive = true,
-                    on_select = UnsyncCallback::new(move |()| confirming.set(true))
+                    on_select = UnsyncCallback::new(move |()| {
+                        state.deleting.set(Some(which.get_untracked()));
+                    })
                 ) {
                     Icon(svg = art::REMOVE, size = IconSize::Xs)
                     "Delete"
                 }
             }
         }
-
-        Dialog(open = Binding::controlled(
-            Signal::derive_local(move || renaming.get()),
-            move |open: bool| renaming.set(open)
-        )) {
-            DialogContent {
-                DialogHeader {
-                    DialogTitle {"Rename playlist"}
-                }
-                // Enter saves, as the button does.
-                box(class = "dlg__field", on:key_down = move |ev| {
-                    if ev.key == Key::Named(NamedKey::Enter) {
-                        commit_rename();
-                    }
-                }) {
-                    Input(value = field, placeholder = "Playlist name")
-                }
-                DialogFooter {
-                    DialogClose(variant = ButtonVariant::Outline) {"Cancel"}
-                    Button(size = ButtonSize::Sm, on:click = move |_| commit_rename()) {"Save"}
-                }
-            }
-        }
-
-        // Deleting asks first: a stray click is not consent, and Spotify keeps no undo here.
-        AlertDialog(open = Binding::controlled(
-            Signal::derive_local(move || confirming.get()),
-            move |open: bool| confirming.set(open)
-        )) {
-            AlertDialogContent {
-                AlertDialogHeader {
-                    AlertDialogTitle {"Delete this playlist?"}
-                    AlertDialogDescription {
-                        "It leaves your library. Spotify keeps no copy you can bring back from here."
-                    }
-                }
-                AlertDialogFooter {
-                    AlertDialogCancel {"Keep it"}
-                    AlertDialogAction(
-                        variant = ButtonVariant::Destructive,
-                        on:click = move |_| delete(())
-                    ) {"Delete"}
-                }
-            }
-        }
     }
-}
-
-/// Writes a playlist name where the sidebar and the header read it.
-fn set_name(state: crate::ui::state::AppState, id: &PlaylistId, name: &str) {
-    state.playlists.update(|playlists| {
-        if let Some(found) = playlists.iter_mut().find(|it| it.id.as_ref() == Some(id)) {
-            found.name = name.to_owned();
-        }
-    });
 }
