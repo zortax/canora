@@ -53,177 +53,220 @@ impl RepeatMode {
     }
 }
 
-/// The tracks in play, and the order they play in.
+
+/// What plays, in what order.
+///
+/// Two things are kept apart: the track that plays now, and the place in the list it came from.
+/// A track queued by hand plays without moving that place, so the list carries on after it, and
+/// "previous" from such a track goes back to the list.
 #[derive(Debug, Default)]
 pub struct Queue {
-    /// Every track of the context, in the order the context lists them.
+    /// The list, in its own order.
     tracks: Vec<Track>,
-    /// Where the tracks came from.
+    /// Where the list came from.
     context: PlayContext,
-    /// Which entry of `order` is playing.
-    current: Option<usize>,
-    /// Positions into `tracks`. This is the play order.
+    /// The place in `order` of the list's own current track.
+    cursor: Option<usize>,
+    /// The order the list plays in: indices into `tracks`, shuffled or not.
     order: Vec<usize>,
-    /// Tracks to play before the order continues.
+    /// Tracks queued by hand, played before the list carries on.
     manual: VecDeque<Track>,
-    /// Whether the order is shuffled.
+    /// The track that plays now: the list's current track, or one queued by hand.
+    now: Option<Track>,
     shuffle: bool,
-    /// What happens at the end.
     repeat: RepeatMode,
 }
 
 impl Queue {
-    /// Replaces everything with `tracks`, playing the one at `start`.
+    /// Replaces the list with `tracks`, starting at `start`. Tracks queued by hand go.
     pub fn replace(&mut self, tracks: Vec<Track>, start: usize, context: PlayContext) {
         self.order = (0..tracks.len()).collect();
         self.tracks = tracks;
         self.context = context;
         self.manual.clear();
-        self.current = (start < self.tracks.len()).then_some(start);
+        self.cursor = (start < self.tracks.len()).then_some(start);
 
         if self.shuffle {
             self.reshuffle();
         }
+        self.now = self.listed().cloned();
     }
 
-    /// The track playing now.
+    /// The track that plays now.
     #[must_use]
     pub fn current(&self) -> Option<&Track> {
-        let position = *self.order.get(self.current?)?;
+        self.now.as_ref()
+    }
+
+    /// The list's own current track.
+    fn listed(&self) -> Option<&Track> {
+        let position = *self.order.get(self.cursor?)?;
         self.tracks.get(position)
     }
 
-    /// Where the current track sits in the play order, and how long the order is.
+    /// Where in the list the queue stands, and how long the list is.
     #[must_use]
     pub fn position(&self) -> (usize, usize) {
-        (self.current.unwrap_or(0), self.order.len())
+        (self.cursor.unwrap_or(0), self.order.len())
     }
 
-    /// Where the tracks came from.
     #[must_use]
     #[allow(dead_code, reason = "the queue panel will name where the tracks came from")]
     pub fn context(&self) -> &PlayContext {
         &self.context
     }
 
-    /// Whether the order is shuffled.
     #[must_use]
     #[allow(dead_code, reason = "the engine reports the state; this reads it back")]
     pub fn shuffle(&self) -> bool {
         self.shuffle
     }
 
-    /// What happens at the end.
     #[must_use]
     pub fn repeat(&self) -> RepeatMode {
         self.repeat
     }
 
-    /// The next few tracks, for the queue panel.
+    /// The next `count` tracks: those queued by hand, then the list. Under repeat-all the list
+    /// goes round again, so the track after the last is known in time to load it early.
     #[must_use]
     pub fn upcoming(&self, count: usize) -> Vec<Track> {
         let mut out: Vec<Track> = self.manual.iter().take(count).cloned().collect();
-        let start = self.current.map_or(0, |index| index + 1);
-        for entry in self.order.iter().skip(start) {
+        let start = self.cursor.map_or(0, |index| index + 1);
+        let mut entries: Vec<usize> = self.order.iter().skip(start).copied().collect();
+        if self.repeat == RepeatMode::All {
+            entries.extend(self.order.iter().take(start.min(self.order.len())).copied());
+        }
+        for entry in entries {
             if out.len() >= count {
                 break;
             }
-            if let Some(track) = self.tracks.get(*entry) {
+            if let Some(track) = self.tracks.get(entry) {
                 out.push(track.clone());
             }
         }
         out
     }
 
-    /// Puts a track next, before the order continues.
+    /// Queues `track` to play after the tracks already queued by hand.
     pub fn play_next(&mut self, track: Track) {
         self.manual.push_back(track);
     }
 
-    /// Moves to the next track and returns it.
-    ///
-    /// `automatic` marks the end of a track, rather than a person asking. Repeat-one repeats only
-    /// for the first kind: a person who presses next wants a different track.
+    /// Moves on. `automatic` is a track that ended, where repeat-one plays it again; a press
+    /// of "next" always moves.
     pub fn next(&mut self, automatic: bool) -> Option<Track> {
-        if automatic
-            && self.repeat == RepeatMode::One
-            && let Some(track) = self.current()
-        {
-            return Some(track.clone());
+        if automatic && self.repeat == RepeatMode::One && self.now.is_some() {
+            return self.now.clone();
         }
 
         if let Some(track) = self.manual.pop_front() {
-            // A track played by hand leaves the order where it was, so the list carries on after.
-            return Some(track);
+            self.now = Some(track);
+            return self.now.clone();
         }
 
-        let next = self.current.map_or(0, |index| index + 1);
+        let next = self.cursor.map_or(0, |index| index + 1);
         if next < self.order.len() {
-            self.current = Some(next);
-            return self.current().cloned();
-        }
-
-        if self.repeat == RepeatMode::All && !self.order.is_empty() {
-            self.current = Some(0);
-            return self.current().cloned();
-        }
-
-        None
-    }
-
-    /// Moves to the previous track and returns it.
-    pub fn previous(&mut self) -> Option<Track> {
-        let current = self.current?;
-        if current == 0 {
-            if self.repeat == RepeatMode::All && !self.order.is_empty() {
-                self.current = Some(self.order.len() - 1);
+            self.cursor = Some(next);
+        } else if self.repeat == RepeatMode::All && !self.order.is_empty() {
+            // Round again; shuffled, in a fresh order.
+            if self.shuffle {
+                self.cursor = None;
+                self.reshuffle();
             }
-            return self.current().cloned();
-        }
-        self.current = Some(current - 1);
-        self.current().cloned()
-    }
-
-    /// Plays the entry at `index` of the play order.
-    #[allow(dead_code, reason = "playing a row replaces the queue instead, for now")]
-    pub fn jump_to(&mut self, index: usize) -> Option<Track> {
-        if index >= self.order.len() {
+            self.cursor = Some(0);
+        } else {
             return None;
         }
-        self.current = Some(index);
-        self.current().cloned()
+        self.now = self.listed().cloned();
+        self.now.clone()
     }
 
-    /// Turns shuffle on or off.
-    ///
-    /// The track playing keeps playing. Turning shuffle on moves it to the front of a new random
-    /// order. Turning it off puts the list back and finds the track again.
+    /// Goes back. From a track queued by hand that is the list's current track; from the first
+    /// track of the list it stays there, unless repeat-all goes round to the last.
+    pub fn previous(&mut self) -> Option<Track> {
+        let listed = self.listed().cloned();
+        if self.now.as_ref().map(|it| &it.id) != listed.as_ref().map(|it| &it.id) {
+            self.now = listed;
+            return self.now.clone();
+        }
+        let current = self.cursor?;
+        if current == 0 {
+            if self.repeat == RepeatMode::All && !self.order.is_empty() {
+                self.cursor = Some(self.order.len() - 1);
+            }
+        } else {
+            self.cursor = Some(current - 1);
+        }
+        self.now = self.listed().cloned();
+        self.now.clone()
+    }
+
+    /// Plays the track `index` places into [`upcoming`](Self::upcoming). Tracks queued by hand
+    /// before it go; a list track skips the list ahead, and tracks queued by hand stay queued.
+    pub fn jump_to(&mut self, index: usize) -> Option<Track> {
+        if index < self.manual.len() {
+            self.manual.drain(..index);
+            self.now = self.manual.pop_front();
+            return self.now.clone();
+        }
+        let ahead = index - self.manual.len();
+        let start = self.cursor.map_or(0, |at| at + 1);
+        let len = self.order.len();
+        if len == 0 {
+            return None;
+        }
+        let target = start + ahead;
+        let target = if target < len {
+            target
+        } else if self.repeat == RepeatMode::All && target < len + start {
+            target - len
+        } else {
+            return None;
+        };
+        self.cursor = Some(target);
+        self.now = self.listed().cloned();
+        self.now.clone()
+    }
+
+    /// Takes the track `index` places into [`upcoming`](Self::upcoming) out of the queue.
+    pub fn remove(&mut self, index: usize) {
+        if index < self.manual.len() {
+            self.manual.remove(index);
+            return;
+        }
+        let at = self.cursor.map_or(0, |at| at + 1) + (index - self.manual.len());
+        if at < self.order.len() {
+            self.order.remove(at);
+        }
+    }
+
+    /// Turns shuffle on or off. The track that plays keeps playing, and the list goes on from it.
     pub fn set_shuffle(&mut self, on: bool) {
         if self.shuffle == on {
             return;
         }
         self.shuffle = on;
 
-        let playing = self.current.and_then(|index| self.order.get(index)).copied();
+        let playing = self.cursor.and_then(|index| self.order.get(index)).copied();
         if on {
             self.reshuffle();
         } else {
             self.order = (0..self.tracks.len()).collect();
         }
 
-        self.current = playing.and_then(|position| {
+        self.cursor = playing.and_then(|position| {
             self.order.iter().position(|entry| *entry == position)
         });
     }
 
-    /// Sets what happens at the end.
     pub fn set_repeat(&mut self, repeat: RepeatMode) {
         self.repeat = repeat;
     }
 
-    /// Builds a random order with the current track first.
+    /// Shuffles the list, keeping its current track first.
     fn reshuffle(&mut self) {
-        let playing = self.current.and_then(|index| self.order.get(index)).copied();
+        let playing = self.cursor.and_then(|index| self.order.get(index)).copied();
         let mut rest: Vec<usize> = (0..self.tracks.len())
             .filter(|position| Some(*position) != playing)
             .collect();
@@ -238,7 +281,7 @@ impl Queue {
             }
             None => rest,
         };
-        self.current = playing.map(|_| 0);
+        self.cursor = playing.map(|_| 0);
     }
 }
 
@@ -325,7 +368,7 @@ mod tests {
     #[test]
     fn shuffle_keeps_the_track_that_is_playing() {
         let mut queue = queue(20);
-        queue.jump_to(7);
+        queue.jump_to(6);
         let playing = queue.current().map(|t| t.name.clone());
 
         queue.set_shuffle(true);
@@ -363,6 +406,45 @@ mod tests {
         let upcoming = queue.upcoming(3);
         let names: Vec<_> = upcoming.iter().map(|t| t.name.as_str()).collect();
         assert_eq!(names, vec!["guest", "1", "2"]);
+    }
+
+    #[test]
+    fn previous_from_a_manual_track_returns_to_the_list() {
+        let mut queue = queue(3);
+        queue.play_next(track("guest"));
+        queue.next(false);
+        assert_eq!(queue.previous().map(|t| t.name), Some("0".into()));
+        assert_eq!(queue.next(false).map(|t| t.name), Some("1".into()));
+    }
+
+    #[test]
+    fn repeat_one_repeats_a_manual_track() {
+        let mut queue = queue(3);
+        queue.play_next(track("guest"));
+        queue.next(false);
+        queue.set_repeat(RepeatMode::One);
+        assert_eq!(queue.next(true).map(|t| t.name), Some("guest".into()));
+    }
+
+    #[test]
+    fn repeat_all_shows_the_wrap_in_upcoming() {
+        let mut queue = queue(3);
+        queue.set_repeat(RepeatMode::All);
+        queue.next(false);
+        queue.next(false);
+        let names: Vec<_> = queue.upcoming(2).into_iter().map(|t| t.name).collect();
+        assert_eq!(names, vec!["0", "1"]);
+    }
+
+    #[test]
+    fn jump_and_remove_follow_upcoming() {
+        let mut queue = queue(5);
+        queue.play_next(track("guest"));
+        queue.remove(1);
+        let names: Vec<_> = queue.upcoming(3).into_iter().map(|t| t.name).collect();
+        assert_eq!(names, vec!["guest", "2", "3"]);
+        assert_eq!(queue.jump_to(2).map(|t| t.name), Some("3".into()));
+        assert_eq!(queue.upcoming(1).first().map(|t| t.name.clone()), Some("guest".into()));
     }
 
     #[test]
