@@ -20,6 +20,9 @@ use zgui_image::ImageBytes;
 /// memory; the next ask reads the file back from disk.
 const HELD: usize = 512;
 
+/// How long a picture that could not be fetched is left alone.
+const FAILED_FOR: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
 /// What stopped a picture from arriving.
 #[derive(Debug, Clone, thiserror::Error)]
 pub enum ImageError {
@@ -41,10 +44,15 @@ type Waiting = broadcast::Sender<Result<String, ImageError>>;
 /// What the cache holds between calls.
 #[derive(Default)]
 struct State {
-    /// Registered pictures, by URL. The order of `held` decides what is dropped first.
+    /// When each registered picture was last asked for, by a counter that only rises.
+    last_used: HashMap<String, u64>,
+    /// The counter.
+    clock: u64,
+    /// Pictures that could not be fetched this run, and when. A cover that answers `404` is
+    /// not asked for again on every row that shows it.
+    failed: HashMap<String, std::time::Instant>,
+    /// Registered pictures, by URL. `last_used` decides what is dropped first.
     registered: HashMap<String, ImageBytes>,
-    /// The URLs in the order they were last asked for. The front is the oldest.
-    held: Vec<String>,
     /// Pictures on their way, by URL. A second ask waits on the same channel.
     pending: HashMap<String, Waiting>,
 }
@@ -55,6 +63,10 @@ impl ImageCache {
         if let Err(error) = std::fs::create_dir_all(&directory) {
             tracing::warn!(%error, "cannot make the picture directory");
         }
+        // Covers accumulate as lists are browsed. Keep the directory under half a gigabyte,
+        // trimmed in the background at start.
+        let dir = directory.clone();
+        std::thread::spawn(move || prune(&dir, 500 << 20, 400 << 20));
         Arc::new(Self {
             http,
             directory,
@@ -69,6 +81,11 @@ impl ImageCache {
         // Already registered: hand back the URL and mark it as recently used.
         {
             let mut state = self.state.lock().await;
+            if let Some(at) = state.failed.get(url)
+                && at.elapsed() < FAILED_FOR
+            {
+                return Err(ImageError::Fetch("failed earlier".to_owned()));
+            }
             if let Some(bytes) = state.registered.get(url) {
                 let src = bytes.url();
                 touch(&mut state, url);
@@ -89,6 +106,9 @@ impl ImageCache {
         let result = self.load(url).await;
 
         let mut state = self.state.lock().await;
+        if result.is_err() {
+            state.failed.insert(url.to_owned(), std::time::Instant::now());
+        }
         if let Ok(src) = &result
             && let Some(bytes) = state.registered.get(url)
         {
@@ -125,10 +145,16 @@ impl ImageCache {
         let mut state = self.state.lock().await;
         state.registered.insert(url.to_owned(), registered);
         touch(&mut state, url);
-        // Drop the oldest registrations. Their files stay, so they read back quickly.
-        while state.held.len() > HELD {
-            let oldest = state.held.remove(0);
+        // Drop the oldest registration. Its file stays, so it reads back quickly.
+        if state.registered.len() > HELD
+            && let Some(oldest) = state
+                .last_used
+                .iter()
+                .min_by_key(|(_, at)| **at)
+                .map(|(url, _)| url.clone())
+        {
             state.registered.remove(&oldest);
+            state.last_used.remove(&oldest);
         }
 
         Ok(src)
@@ -203,8 +229,43 @@ fn fold(text: &str) -> u64 {
 
 /// Marks `url` as the most recently used.
 fn touch(state: &mut State, url: &str) {
-    state.held.retain(|held| held != url);
-    state.held.push(url.to_owned());
+    state.clock += 1;
+    let now = state.clock;
+    state.last_used.insert(url.to_owned(), now);
+}
+
+/// Deletes the oldest pictures on disk until the directory holds less than `keep` bytes, when
+/// it holds more than `limit`.
+pub fn prune(directory: &Path, limit: u64, keep: u64) {
+    let Ok(entries) = std::fs::read_dir(directory) else {
+        return;
+    };
+    let mut files: Vec<(std::time::SystemTime, u64, PathBuf)> = entries
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let meta = entry.metadata().ok()?;
+            if !meta.is_file() {
+                return None;
+            }
+            Some((meta.modified().ok()?, meta.len(), entry.path()))
+        })
+        .collect();
+    let mut total: u64 = files.iter().map(|(_, size, _)| size).sum();
+    if total <= limit {
+        return;
+    }
+    files.sort_by_key(|(at, _, _)| *at);
+    let mut removed = 0;
+    for (_, size, path) in files {
+        if total <= keep {
+            break;
+        }
+        if std::fs::remove_file(&path).is_ok() {
+            total -= size;
+            removed += 1;
+        }
+    }
+    tracing::info!(removed, left = total, "pruned the picture cache");
 }
 
 #[cfg(test)]
@@ -243,6 +304,6 @@ mod tests {
         touch(&mut state, "b");
         touch(&mut state, "a");
 
-        assert_eq!(state.held, vec!["b".to_owned(), "a".to_owned()]);
+        assert!(state.last_used["a"] > state.last_used["b"]);
     }
 }
