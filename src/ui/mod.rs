@@ -20,6 +20,7 @@ pub mod style;
 pub mod theme;
 pub mod track;
 pub mod views;
+pub mod wave;
 
 use std::rc::Rc;
 

@@ -23,6 +23,7 @@ use crate::ui::views::liked::LikedProps;
 use crate::ui::views::playlist::PlaylistViewProps;
 use crate::ui::views::radio::RadioViewProps;
 use crate::ui::views::search::SearchViewProps;
+use crate::ui::wave::WaveClockProps;
 
 /// Whether the desktop draws the frame around the window.
 ///
@@ -112,6 +113,7 @@ pub fn Shell(
             PlayerBar()
             ResizeEdges()
             PlaylistDialogs()
+            WaveClock()
         }
     }
 }

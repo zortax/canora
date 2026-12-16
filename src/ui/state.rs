@@ -69,6 +69,10 @@ pub struct AppState {
     /// Whether the dialog that makes a playlist is open, and the track to put in it once made,
     /// when a track's menu opened it.
     pub new_playlist: RwSignal<Option<Option<TrackId>>, LocalStorage>,
+    /// Which step the moving wave mark stands at.
+    pub wave: RwSignal<usize, LocalStorage>,
+    /// How many moving wave marks are on screen. The clock runs only while there is one.
+    pub waving: RwSignal<usize, LocalStorage>,
     /// The playlist the rename dialog is open for, if it is.
     pub renaming: RwSignal<Option<crate::models::PlaylistId>, LocalStorage>,
     /// The playlist the delete dialog is open for, if it is.
@@ -114,6 +118,8 @@ impl AppState {
             query: RwSignal::new_local(String::new()),
             search_tab: RwSignal::new_local("all".to_owned()),
             new_playlist: RwSignal::new_local(None),
+            wave: RwSignal::new_local(0),
+            waving: RwSignal::new_local(0),
             renaming: RwSignal::new_local(None),
             deleting: RwSignal::new_local(None),
             syncing: RwSignal::new_local(false),

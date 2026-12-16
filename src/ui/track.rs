@@ -204,7 +204,8 @@ pub fn TrackRow(
 
     // What the row that plays carries in place of its number: a wave while audio runs, and the
     // play mark while it is held.
-    let sign = Signal::derive_local(move || if running.get() { art::WAVE } else { art::PLAY });
+    let wave = crate::ui::wave::use_wave(running);
+    let sign = Signal::derive_local(move || if running.get() { wave.get() } else { art::PLAY });
 
     // A playlist shows the cover of each track. An album shows numbers: every track there
     // carries the same cover, and twelve copies of it say less than 1 to 12.

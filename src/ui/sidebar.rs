@@ -397,9 +397,14 @@ fn playing_mark(on: bool) -> zgui::view::AnyView {
     if !on {
         return ().any();
     }
+    // Still while held, moving while audio runs.
+    let playback = ui().playback;
+    let wave = crate::ui::wave::use_wave(Signal::derive_local(move || {
+        playback.status.get().is_playing()
+    }));
     view! {
         box(class = "side__playing") {
-            Icon(svg = art::WAVE, size = IconSize::Xs, label = "Playing")
+            Icon(svg = wave, size = IconSize::Xs, label = "Playing")
         }
     }
     .any()
