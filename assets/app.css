@@ -331,7 +331,13 @@
         font-weight: 600;
         margin-top: var(--zui-space-sm);
     }
-    .sect__top { height: 240px; }
+    .sect__head { align-items: center; margin-top: var(--zui-space-sm); }
+    .sect__head .sect__label { margin-top: 0; }
+    /* Sized to its rows from the view, so the list neither scrolls inside itself nor runs over
+       what follows. The rows line up with the section's label. */
+    .sect__top { display: flex; flex-direction: column; flex: 0 0 auto; }
+    .sect__top .list { padding-bottom: 0; }
+    .sect__top .list .trk { margin: 0; }
 
     /* -- pictures ---------------------------------------------------------------------------- */
 

@@ -17,7 +17,7 @@ use crate::ui::icons::{IconProps, IconSize, art};
 use crate::ui::router::Route;
 use crate::ui::Erase;
 use crate::ui::state::ui;
-use crate::ui::track::TracklistProps;
+use crate::ui::track::{ROW_HEIGHT, TracklistProps};
 use crate::ui::views::header::HeaderProps;
 
 /// One artist.
@@ -88,6 +88,21 @@ pub fn ArtistView(
     };
 
     let has_top = Signal::derive_local(move || top.with(|tracks| !tracks.is_empty()));
+    // Five of the most played, or all of them once asked.
+    let expanded = RwSignal::new_local(false);
+    let shown = Signal::derive_local(move || {
+        let all = top.get();
+        if expanded.get() || all.len() <= TOP_SHOWN {
+            all
+        } else {
+            Rc::new(all[..TOP_SHOWN].to_vec())
+        }
+    });
+    let more_than_shown = Signal::derive_local(move || top.with(|tracks| tracks.len() > TOP_SHOWN));
+    // The list is exactly as tall as its rows, so the releases start right under it.
+    #[expect(clippy::cast_precision_loss, reason = "ten rows at most")]
+    let top_height =
+        Signal::derive_local(move || Some(format!("{}px", shown.with(|it| it.len()) as f32 * ROW_HEIGHT)));
 
     view! {
         column(class = "view") {
@@ -123,10 +138,30 @@ pub fn ArtistView(
                 {move || {
                     if has_top.get() {
                         view! {
-                            text(class = "sect__label") {"Popular"}
-                            box(class = "sect__top") {
+                            row(class = "sect__head") {
+                                text(class = "sect__label") {"Popular"}
+                                box(class = "hdr__spacer") {}
+                                {move || {
+                                    if !more_than_shown.get() {
+                                        return ().any();
+                                    }
+                                    view! {
+                                        Button(
+                                            variant = ButtonVariant::Ghost,
+                                            size = ButtonSize::Sm,
+                                            on:click = move |_| expanded.update(|it| *it = !*it)
+                                        ) {
+                                            text {{move || {
+                                                if expanded.get() { "Show less" } else { "Show more" }
+                                            }}}
+                                        }
+                                    }
+                                    .any()
+                                }}
+                            }
+                            box(class = "sect__top", style:height = top_height) {
                                 Tracklist(
-                                    tracks = top,
+                                    tracks = shown,
                                     context = Signal::stored_local(PlayContext::Adhoc)
                                 )
                             }
@@ -143,6 +178,9 @@ pub fn ArtistView(
         }
     }
 }
+
+/// How many of an artist's most played tracks show before "Show more".
+const TOP_SHOWN: usize = 5;
 
 /// A grid of covers.
 #[component]
