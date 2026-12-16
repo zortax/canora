@@ -431,22 +431,10 @@ fn TrackMenu(
 /// Say what happened: a playlist this person does not own answers with a refusal, and a silent
 /// menu would leave them guessing.
 fn add_track(app: &Rc<crate::ui::state::Ui>, playlist: crate::models::PlaylistId, track: TrackId) {
-    let api = app.services.api.clone();
-    let state = app.state;
+    let library = app.services.library.clone();
     zgui::reactive::spawn_detached(async move {
-        match api.add_tracks(&playlist, &[track], None).await {
-            Ok(_) => {
-                // The playlist holds one more track than the sidebar last heard.
-                state.playlists.update(|playlists| {
-                    if let Some(found) = playlists
-                        .iter_mut()
-                        .find(|it| it.id.as_ref() == Some(&playlist))
-                    {
-                        found.total_tracks += 1;
-                    }
-                });
-            }
-            Err(error) => tracing::warn!(%error, %playlist, "cannot add the track"),
+        if let Err(error) = library.add_to_playlist(&playlist, &track).await {
+            tracing::warn!(%error, %playlist, "cannot add the track");
         }
     });
 }
@@ -457,31 +445,10 @@ fn remove_track(
     playlist: crate::models::PlaylistId,
     track: TrackId,
 ) {
-    let api = app.services.api.clone();
-    let state = app.state;
+    let library = app.services.library.clone();
     zgui::reactive::spawn_detached(async move {
-        match api.remove_tracks(&playlist, std::slice::from_ref(&track), None).await {
-            Ok(_) => {
-                state.playlists.update(|playlists| {
-                    if let Some(found) = playlists
-                        .iter_mut()
-                        .find(|it| it.id.as_ref() == Some(&playlist))
-                    {
-                        found.total_tracks = found.total_tracks.saturating_sub(1);
-                    }
-                });
-                // Take the row out here. Spotify agrees with itself a moment later, and a
-                // reader that refetched now would still see the track.
-                state.tracks.update(|tracks| {
-                    let kept: Vec<_> = tracks
-                        .iter()
-                        .filter(|it| it.id != track)
-                        .cloned()
-                        .collect();
-                    *tracks = Rc::new(kept);
-                });
-            }
-            Err(error) => tracing::warn!(%error, %playlist, "cannot remove the track"),
+        if let Err(error) = library.remove_from_playlist(&playlist, &track).await {
+            tracing::warn!(%error, %playlist, "cannot remove the track");
         }
     });
 }

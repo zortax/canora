@@ -434,6 +434,82 @@ impl Library {
         Ok(())
     }
 
+    /// Makes a playlist, on Spotify and here. Spotify lists a new playlist first, and so does
+    /// the sidebar.
+    pub async fn create_playlist(&self, name: &str) -> Result<Playlist, String> {
+        let playlist = self
+            .api
+            .create_playlist(name)
+            .await
+            .map_err(|it| it.to_string())?;
+        if let Some(id) = &playlist.id {
+            self.cache.put_playlist(&playlist).await;
+            let mut layout = self.cache.layout().await;
+            layout.insert(0, direct::Entry::Playlist(id.clone()));
+            self.cache.put_layout(&layout).await;
+            self.announce(Change::Library);
+        }
+        Ok(playlist)
+    }
+
+    /// Adds `track` to the end of a playlist, on Spotify and here.
+    pub async fn add_to_playlist(&self, id: &PlaylistId, track: &TrackId) -> Result<(), String> {
+        self.api
+            .add_tracks(id, std::slice::from_ref(track), None)
+            .await
+            .map_err(|it| it.to_string())?;
+        let added = self.tracks(std::slice::from_ref(track)).await;
+        self.edit_playlist(id, |tracks| tracks.extend(added)).await;
+        Ok(())
+    }
+
+    /// Takes every copy of `track` out of a playlist, on Spotify and here.
+    pub async fn remove_from_playlist(
+        &self,
+        id: &PlaylistId,
+        track: &TrackId,
+    ) -> Result<(), String> {
+        self.api
+            .remove_tracks(id, std::slice::from_ref(track), None)
+            .await
+            .map_err(|it| it.to_string())?;
+        self.edit_playlist(id, |tracks| tracks.retain(|it| it.id != *track))
+            .await;
+        Ok(())
+    }
+
+    /// Applies an edit Spotify accepted to the kept copy of a playlist and its count.
+    ///
+    /// Spotify takes a moment to agree with itself, so the copy is not read again now. The
+    /// playlist's revision changes with the edit, and the next check reads it once it has.
+    async fn edit_playlist(&self, id: &PlaylistId, edit: impl FnOnce(&mut Vec<Track>)) {
+        let key = id.0.clone();
+        let list = ListKey::Playlist(key.clone());
+        let mut total = None;
+        // A list never read stays unread: a copy holding only the edit would pass for the whole.
+        if self.cache.list_state(&key).await.fetched_at > 0 {
+            let mut tracks = self.cache.tracks(&list).await;
+            edit(&mut tracks);
+            total = Some(tracks.len());
+            self.cache.put_tracks(&list, &tracks).await;
+            self.announce(Change::List(key));
+        }
+        if let Some(total) = total {
+            let mut playlist = None;
+            for it in self.cache.playlists().await {
+                if it.id.as_ref() == Some(id) {
+                    playlist = Some(it);
+                    break;
+                }
+            }
+            if let Some(mut playlist) = playlist {
+                playlist.total_tracks = u32::try_from(total).unwrap_or(u32::MAX);
+                self.cache.put_playlist(&playlist).await;
+                self.announce(Change::Library);
+            }
+        }
+    }
+
     // -- the catalogue -----------------------------------------------------------------------
 
     /// The tracks `ids` name, in that order: from the cache, then from the session, then from the

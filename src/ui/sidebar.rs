@@ -117,20 +117,13 @@ fn NewPlaylist() -> impl IntoView {
         name.set(String::new());
 
         let app = ui();
-        let services = app.services.clone();
-        let state = app.state;
+        let library = app.services.library.clone();
         let router = app.router;
         zgui::reactive::spawn_detached(async move {
-            match services.api.create_playlist(&wanted).await {
+            match library.create_playlist(&wanted).await {
                 Ok(playlist) => {
-                    let id = playlist.id.clone();
-                    let playlist_copy = playlist.clone();
-                    state
-                        .playlists
-                        .update(|playlists| playlists.insert(0, playlist));
-                    services.cache.put_playlist(&playlist_copy).await;
                     // Show what was just made.
-                    if let Some(id) = id {
+                    if let Some(id) = playlist.id {
                         router.go(Route::Playlist(id));
                     }
                 }
