@@ -195,12 +195,21 @@ impl Library {
     /// Brings the playlists and their arrangement up to date.
     pub async fn sync_library(self: &Arc<Self>, why: Why) -> Result<(), String> {
         let this = self.clone();
-        self.once(LIBRARY.to_owned(), async move { this.read_library(why).await })
-            .await
+        self.once(
+            LIBRARY.to_owned(),
+            async move { this.read_library(why).await },
+        )
+        .await
     }
 
     async fn read_library(&self, why: Why) -> Result<(), String> {
-        if why == Why::Open && self.cache.list_state(LIBRARY).await.checked_within(LIBRARY_GAP) {
+        if why == Why::Open
+            && self
+                .cache
+                .list_state(LIBRARY)
+                .await
+                .checked_within(LIBRARY_GAP)
+        {
             return Ok(());
         }
 
@@ -241,7 +250,13 @@ impl Library {
         self.cache.merge_playlists(&root.playlists, true).await;
         self.cache.put_layout(&root.entries).await;
 
-        if wants_covers && !self.cache.list_state(COVERS).await.checked_within(COVERS_GAP) {
+        if wants_covers
+            && !self
+                .cache
+                .list_state(COVERS)
+                .await
+                .checked_within(COVERS_GAP)
+        {
             match self.api.my_playlists().await {
                 Ok(web) => {
                     self.cache.put_covers(&web).await;
@@ -283,7 +298,10 @@ impl Library {
                 return Ok(());
             }
             // Decided before anything is awaited, so no borrow of the playlist is held across.
-            let revision = known.as_ref().map(|it| it.revision.clone()).unwrap_or_default();
+            let revision = known
+                .as_ref()
+                .map(|it| it.revision.clone())
+                .unwrap_or_default();
             let made = known.as_ref().is_some_and(|it| {
                 matches!(&it.kind, PlaylistKind::Followed { owner_name } if owner_name == "Spotify")
             });
@@ -317,7 +335,11 @@ impl Library {
             None => (self.web_playlist(id).await?, String::new()),
         };
 
-        if !self.cache.put_tracks(&ListKey::Playlist(key.clone()), &tracks).await {
+        if !self
+            .cache
+            .put_tracks(&ListKey::Playlist(key.clone()), &tracks)
+            .await
+        {
             return Err("cannot keep the playlist".to_owned());
         }
         self.cache.mark_fetched(&key, &version).await;
@@ -398,7 +420,9 @@ impl Library {
         {
             let changed = !delta.added.is_empty() || !delta.removed.is_empty();
             if changed {
-                self.cache.apply_saved(&delta.added, &delta.removed, false).await;
+                self.cache
+                    .apply_saved(&delta.added, &delta.removed, false)
+                    .await;
             }
             if !delta.token.is_empty() {
                 self.cache.set_value(LIKED_TOKEN, &delta.token).await;
@@ -417,7 +441,11 @@ impl Library {
     /// newest page or the count disagrees with the cache.
     async fn read_liked_from_web(&self) -> Result<bool, String> {
         let cached = self.cache.saved().await;
-        let first = self.api.saved_tracks(0).await.map_err(|it| it.to_string())?;
+        let first = self
+            .api
+            .saved_tracks(0)
+            .await
+            .map_err(|it| it.to_string())?;
         let head: Vec<&TrackId> = first.items.iter().map(|it| &it.id).collect();
         let same = first.total as usize == cached.len()
             && cached.iter().take(head.len()).eq(head.iter().copied());
@@ -429,7 +457,11 @@ impl Library {
         let mut offset = first.offset.saturating_add(first.covered);
         let mut more = first.covered > 0 && offset < first.total;
         while more {
-            let page = self.api.saved_tracks(offset).await.map_err(|it| it.to_string())?;
+            let page = self
+                .api
+                .saved_tracks(offset)
+                .await
+                .map_err(|it| it.to_string())?;
             more = page.has_more();
             offset = page.next_offset();
             all.extend(page.items);
@@ -440,7 +472,12 @@ impl Library {
         let saved: Vec<_> = all
             .iter()
             .enumerate()
-            .map(|(at, track)| (track.id.clone(), now - i64::try_from(at).unwrap_or(i64::MAX)))
+            .map(|(at, track)| {
+                (
+                    track.id.clone(),
+                    now - i64::try_from(at).unwrap_or(i64::MAX),
+                )
+            })
             .collect();
         self.cache.apply_saved(&saved, &[], true).await;
         Ok(true)
@@ -489,7 +526,8 @@ impl Library {
             .await
             .map_err(|it| it.to_string())?;
         let added = self.tracks(std::slice::from_ref(track)).await;
-        self.edit_playlist(id, 1, |tracks| tracks.extend(added)).await;
+        self.edit_playlist(id, 1, |tracks| tracks.extend(added))
+            .await;
         Ok(())
     }
 
@@ -650,7 +688,8 @@ impl Library {
         why: Why,
     ) -> Result<(Artist, Vec<Album>, Vec<Track>), String> {
         let key = ListKey::Artist(id.0.clone()).as_str();
-        if why == Why::Open && self.cache.list_state(&key).await.fetched_within(ARTIST_AGE)
+        if why == Why::Open
+            && self.cache.list_state(&key).await.fetched_within(ARTIST_AGE)
             && let Some(found) = self.cache.artist(id).await
         {
             return Ok(found);
@@ -684,7 +723,9 @@ impl Library {
         self.cache.put_albums(&releases).await;
         let release_ids: Vec<AlbumId> = releases.iter().map(|it| it.id.clone()).collect();
         let top = self.tracks(&read.top).await;
-        self.cache.put_artist(&read.artist, &release_ids, &top).await;
+        self.cache
+            .put_artist(&read.artist, &release_ids, &top)
+            .await;
         Ok((read.artist, releases, top))
     }
 
@@ -753,4 +794,3 @@ fn now() -> i64 {
         .map(|it| i64::try_from(it.as_secs()).unwrap_or(i64::MAX))
         .unwrap_or_default()
 }
-

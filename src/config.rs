@@ -15,7 +15,10 @@ pub enum ConfigError {
     NoHome,
     /// The file cannot be read or written.
     #[error("settings file: {0}")]
-    #[allow(dead_code, reason = "read and write both produce it; only one is reached so far")]
+    #[allow(
+        dead_code,
+        reason = "read and write both produce it; only one is reached so far"
+    )]
     Io(#[from] std::io::Error),
     /// The file holds something other than settings.
     #[error("settings file is malformed: {0}")]

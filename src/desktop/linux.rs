@@ -252,8 +252,9 @@ impl PlayerInterface for Media {
     }
 
     async fn set_position(&self, _: TrackId, position: Time) -> fdo::Result<()> {
-        self.player
-            .seek(Duration::from_micros(position.as_micros().max(0).unsigned_abs()));
+        self.player.seek(Duration::from_micros(
+            position.as_micros().max(0).unsigned_abs(),
+        ));
         Ok(())
     }
 
@@ -394,7 +395,11 @@ pub fn relay(
                             .lock()
                             .map(|held| held.status.is_playing())
                             .unwrap_or(false);
-                        let expected = if playing { last.0 + last.1.elapsed() } else { last.0 };
+                        let expected = if playing {
+                            last.0 + last.1.elapsed()
+                        } else {
+                            last.0
+                        };
                         let jump = position.abs_diff(expected);
                         last = (*position, std::time::Instant::now());
                         jump > SEEK_JUMP

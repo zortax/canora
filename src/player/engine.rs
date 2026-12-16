@@ -573,16 +573,36 @@ impl<F: FnMut(PlaybackEvent)> Engine<F> {
 /// The play request an event belongs to, for the events that name one.
 fn request_of(event: &PlayerEvent) -> Option<u64> {
     match event {
-        PlayerEvent::Stopped { play_request_id, .. }
-        | PlayerEvent::Loading { play_request_id, .. }
-        | PlayerEvent::Playing { play_request_id, .. }
-        | PlayerEvent::Paused { play_request_id, .. }
-        | PlayerEvent::TimeToPreloadNextTrack { play_request_id, .. }
-        | PlayerEvent::EndOfTrack { play_request_id, .. }
-        | PlayerEvent::Unavailable { play_request_id, .. }
-        | PlayerEvent::PositionCorrection { play_request_id, .. }
-        | PlayerEvent::PositionChanged { play_request_id, .. }
-        | PlayerEvent::Seeked { play_request_id, .. } => Some(*play_request_id),
+        PlayerEvent::Stopped {
+            play_request_id, ..
+        }
+        | PlayerEvent::Loading {
+            play_request_id, ..
+        }
+        | PlayerEvent::Playing {
+            play_request_id, ..
+        }
+        | PlayerEvent::Paused {
+            play_request_id, ..
+        }
+        | PlayerEvent::TimeToPreloadNextTrack {
+            play_request_id, ..
+        }
+        | PlayerEvent::EndOfTrack {
+            play_request_id, ..
+        }
+        | PlayerEvent::Unavailable {
+            play_request_id, ..
+        }
+        | PlayerEvent::PositionCorrection {
+            play_request_id, ..
+        }
+        | PlayerEvent::PositionChanged {
+            play_request_id, ..
+        }
+        | PlayerEvent::Seeked {
+            play_request_id, ..
+        } => Some(*play_request_id),
         _ => None,
     }
 }
@@ -616,7 +636,10 @@ pub(crate) type Pipeline = (
 /// Builds the pipeline and starts the task.
 ///
 /// The session is the one the login made. The cache holds the volume from last time.
-pub(crate) fn build(session: Session, cache: Cache) -> Result<Pipeline, crate::player::PlayerError> {
+pub(crate) fn build(
+    session: Session,
+    cache: Cache,
+) -> Result<Pipeline, crate::player::PlayerError> {
     use librespot_playback::audio_backend;
     use librespot_playback::config::{AudioFormat, PlayerConfig};
     use librespot_playback::mixer::{self, MixerConfig};

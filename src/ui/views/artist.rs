@@ -12,14 +12,14 @@ use zgui_ui::prelude::*;
 
 use crate::models::{Album, Artist, ArtistId, Track};
 use crate::player::PlayContext;
+use crate::ui::Erase;
 use crate::ui::art::ArtProps;
 use crate::ui::icons::{IconProps, IconSize, art};
 use crate::ui::router::Route;
-use crate::ui::Erase;
 use crate::ui::state::ui;
 use crate::ui::track::{ROW_HEIGHT, TracklistProps};
-use crate::ui::views::header::HeaderProps;
 use crate::ui::views::WaitingProps;
+use crate::ui::views::header::HeaderProps;
 
 /// One artist.
 #[component]
@@ -70,7 +70,12 @@ pub fn ArtistView(
     let arrived = Signal::derive_local(move || artist.with(Option::is_some));
 
     let title = Signal::derive_local(move || {
-        artist.with(|artist| artist.as_ref().map(|it| it.name.clone()).unwrap_or_default())
+        artist.with(|artist| {
+            artist
+                .as_ref()
+                .map(|it| it.name.clone())
+                .unwrap_or_default()
+        })
     });
 
     let images = Signal::derive_local(move || {
@@ -117,8 +122,12 @@ pub fn ArtistView(
     let more_than_shown = Signal::derive_local(move || top.with(|tracks| tracks.len() > TOP_SHOWN));
     // The list is exactly as tall as its rows, so the releases start right under it.
     #[expect(clippy::cast_precision_loss, reason = "ten rows at most")]
-    let top_height =
-        Signal::derive_local(move || Some(format!("{}px", shown.with(|it| it.len()) as f32 * ROW_HEIGHT)));
+    let top_height = Signal::derive_local(move || {
+        Some(format!(
+            "{}px",
+            shown.with(|it| it.len()) as f32 * ROW_HEIGHT
+        ))
+    });
 
     view! {
         column(class = "view") {

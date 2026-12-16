@@ -53,7 +53,6 @@ impl RepeatMode {
     }
 }
 
-
 /// What plays, in what order.
 ///
 /// Two things are kept apart: the track that plays now, and the place in the list it came from.
@@ -254,9 +253,8 @@ impl Queue {
             self.order = (0..self.tracks.len()).collect();
         }
 
-        self.cursor = playing.and_then(|position| {
-            self.order.iter().position(|entry| *entry == position)
-        });
+        self.cursor =
+            playing.and_then(|position| self.order.iter().position(|entry| *entry == position));
     }
 
     pub fn set_repeat(&mut self, repeat: RepeatMode) {
@@ -443,7 +441,10 @@ mod tests {
         let names: Vec<_> = queue.upcoming(3).into_iter().map(|t| t.name).collect();
         assert_eq!(names, vec!["guest", "2", "3"]);
         assert_eq!(queue.jump_to(2).map(|t| t.name), Some("3".into()));
-        assert_eq!(queue.upcoming(1).first().map(|t| t.name.clone()), Some("guest".into()));
+        assert_eq!(
+            queue.upcoming(1).first().map(|t| t.name.clone()),
+            Some("guest".into())
+        );
     }
 
     #[test]

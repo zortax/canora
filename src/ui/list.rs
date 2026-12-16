@@ -78,7 +78,11 @@ where
     let asking = RenderEffect::new(move |previous: Option<u64>| {
         let pressed = state.sync_epoch.get();
         let _ = attempt.get();
-        let why = if previous.is_none() { Why::Open } else { Why::Manual };
+        let why = if previous.is_none() {
+            Why::Open
+        } else {
+            Why::Manual
+        };
         let reply = ensure(why);
         spawn_local(async move {
             let result = reply.await;

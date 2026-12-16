@@ -144,7 +144,11 @@ impl Snapshot {
     /// The address of the cover for the track that is playing.
     fn cover(&self) -> Option<&str> {
         let album = self.track.as_ref()?.album.as_ref()?;
-        Some(crate::models::pick_image(&album.images, COVER)?.url.as_str())
+        Some(
+            crate::models::pick_image(&album.images, COVER)?
+                .url
+                .as_str(),
+        )
     }
 
     /// What the system is told, with `artwork` for the cover.
@@ -196,7 +200,10 @@ fn show(info: &NowPlaying) {
 
         set(MPMediaItemPropertyTitle, &NSString::from_str(title));
         set(MPMediaItemPropertyArtist, &NSString::from_str(&info.artist));
-        set(MPMediaItemPropertyAlbumTitle, &NSString::from_str(&info.album));
+        set(
+            MPMediaItemPropertyAlbumTitle,
+            &NSString::from_str(&info.album),
+        );
         set(
             MPMediaItemPropertyPlaybackDuration,
             &NSNumber::new_f64(info.duration.as_secs_f64()),
@@ -269,33 +276,33 @@ fn commands(player: PlayerHandle, playing: Arc<AtomicBool>) {
         // block reads the state first.
         let handle = player.clone();
         let state = playing.clone();
-        centre
-            .playCommand()
-            .addTargetWithHandler(&RcBlock::new(move |_: NonNull<MPRemoteCommandEvent>| {
+        centre.playCommand().addTargetWithHandler(&RcBlock::new(
+            move |_: NonNull<MPRemoteCommandEvent>| {
                 if !state.load(Ordering::Relaxed) {
                     handle.toggle_play();
                 }
                 took()
-            }));
+            },
+        ));
 
         let handle = player.clone();
         let state = playing;
-        centre
-            .pauseCommand()
-            .addTargetWithHandler(&RcBlock::new(move |_: NonNull<MPRemoteCommandEvent>| {
+        centre.pauseCommand().addTargetWithHandler(&RcBlock::new(
+            move |_: NonNull<MPRemoteCommandEvent>| {
                 if state.load(Ordering::Relaxed) {
                     handle.toggle_play();
                 }
                 took()
-            }));
-
-        let handle = player.clone();
-        centre.togglePlayPauseCommand().addTargetWithHandler(&RcBlock::new(
-            move |_: NonNull<MPRemoteCommandEvent>| {
-                handle.toggle_play();
-                took()
             },
         ));
+
+        let handle = player.clone();
+        centre
+            .togglePlayPauseCommand()
+            .addTargetWithHandler(&RcBlock::new(move |_: NonNull<MPRemoteCommandEvent>| {
+                handle.toggle_play();
+                took()
+            }));
 
         let handle = player.clone();
         centre
@@ -306,28 +313,30 @@ fn commands(player: PlayerHandle, playing: Arc<AtomicBool>) {
             }));
 
         let handle = player.clone();
-        centre.previousTrackCommand().addTargetWithHandler(&RcBlock::new(
-            move |_: NonNull<MPRemoteCommandEvent>| {
+        centre
+            .previousTrackCommand()
+            .addTargetWithHandler(&RcBlock::new(move |_: NonNull<MPRemoteCommandEvent>| {
                 handle.previous();
                 took()
-            },
-        ));
+            }));
 
         // The panel sends the position its bar was dragged to.
-        centre.changePlaybackPositionCommand().addTargetWithHandler(&RcBlock::new(
-            move |event: NonNull<MPRemoteCommandEvent>| {
-                let seconds = event
-                    .cast::<MPChangePlaybackPositionCommandEvent>()
-                    .as_ref()
-                    .positionTime();
-                if seconds.is_finite() && seconds >= 0.0 {
-                    player.seek(Duration::from_secs_f64(seconds));
-                    took()
-                } else {
-                    MPRemoteCommandHandlerStatus::CommandFailed
-                }
-            },
-        ));
+        centre
+            .changePlaybackPositionCommand()
+            .addTargetWithHandler(&RcBlock::new(
+                move |event: NonNull<MPRemoteCommandEvent>| {
+                    let seconds = event
+                        .cast::<MPChangePlaybackPositionCommandEvent>()
+                        .as_ref()
+                        .positionTime();
+                    if seconds.is_finite() && seconds >= 0.0 {
+                        player.seek(Duration::from_secs_f64(seconds));
+                        took()
+                    } else {
+                        MPRemoteCommandHandlerStatus::CommandFailed
+                    }
+                },
+            ));
     }
 }
 

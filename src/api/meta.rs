@@ -62,7 +62,12 @@ pub async fn tracks(
     ids: &[TrackId],
 ) -> Result<HashMap<TrackId, Track>, MetaError> {
     let country = session.country();
-    let replies = fetch(session, ids.iter().map(TrackId::uri).collect(), ExtensionKind::TRACK_V4).await?;
+    let replies = fetch(
+        session,
+        ids.iter().map(TrackId::uri).collect(),
+        ExtensionKind::TRACK_V4,
+    )
+    .await?;
     let mut out = HashMap::with_capacity(replies.len());
     for (uri, bytes) in replies {
         let Some(id) = uri.strip_prefix("spotify:track:") else {
@@ -79,7 +84,12 @@ pub async fn albums(
     session: &Session,
     ids: &[AlbumId],
 ) -> Result<HashMap<AlbumId, AlbumMeta>, MetaError> {
-    let replies = fetch(session, ids.iter().map(AlbumId::uri).collect(), ExtensionKind::ALBUM_V4).await?;
+    let replies = fetch(
+        session,
+        ids.iter().map(AlbumId::uri).collect(),
+        ExtensionKind::ALBUM_V4,
+    )
+    .await?;
     let mut out = HashMap::with_capacity(replies.len());
     for (uri, bytes) in replies {
         let Some(id) = uri.strip_prefix("spotify:album:") else {
@@ -120,7 +130,12 @@ pub async fn artists(
     ids: &[ArtistId],
 ) -> Result<HashMap<ArtistId, ArtistMeta>, MetaError> {
     let country = session.country();
-    let replies = fetch(session, ids.iter().map(ArtistId::uri).collect(), ExtensionKind::ARTIST_V4).await?;
+    let replies = fetch(
+        session,
+        ids.iter().map(ArtistId::uri).collect(),
+        ExtensionKind::ARTIST_V4,
+    )
+    .await?;
     let mut out = HashMap::with_capacity(replies.len());
     for (uri, bytes) in replies {
         let Some(id) = uri.strip_prefix("spotify:artist:") else {
@@ -187,7 +202,12 @@ async fn fetch(
 ) -> Result<Vec<(String, Vec<u8>)>, MetaError> {
     let mut out = Vec::with_capacity(uris.len());
     for chunk in uris.chunks(BATCH) {
-        tracing::debug!(endpoint = "extended-metadata", ?kind, count = chunk.len(), "session request");
+        tracing::debug!(
+            endpoint = "extended-metadata",
+            ?kind,
+            count = chunk.len(),
+            "session request"
+        );
         let request = BatchedEntityRequest {
             entity_request: chunk
                 .iter()
@@ -298,10 +318,12 @@ fn base62(gid: &[u8]) -> Option<String> {
 fn hex(bytes: &[u8]) -> String {
     use std::fmt::Write;
 
-    bytes.iter().fold(String::with_capacity(bytes.len() * 2), |mut out, byte| {
-        let _ = write!(out, "{byte:02x}");
-        out
-    })
+    bytes
+        .iter()
+        .fold(String::with_capacity(bytes.len() * 2), |mut out, byte| {
+            let _ = write!(out, "{byte:02x}");
+            out
+        })
 }
 
 #[cfg(test)]

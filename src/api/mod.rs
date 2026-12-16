@@ -1,10 +1,10 @@
 //! The Spotify Web API, in the shape the interface reads.
 
-pub mod http;
-pub mod radio;
 pub mod collection;
 pub mod direct;
+pub mod http;
 pub mod meta;
+pub mod radio;
 pub mod token;
 pub mod wire;
 
@@ -99,9 +99,7 @@ pub enum ApiError {
     Decode(#[from] serde_json::Error),
 }
 
-impl ApiError {
-
-}
+impl ApiError {}
 
 /// Reads and edits a Spotify account.
 pub struct ApiClient {
@@ -201,10 +199,7 @@ impl ApiClient {
                 .request(
                     Method::Get,
                     "/me/playlists",
-                    &[
-                        ("limit", PAGE.to_string()),
-                        ("offset", offset.to_string()),
-                    ],
+                    &[("limit", PAGE.to_string()), ("offset", offset.to_string())],
                     NO_BODY,
                 )
                 .await?;
@@ -306,7 +301,9 @@ impl ApiClient {
             .ok_or(ApiError::NotFound)?;
         let total = u32::try_from(listing.tracks.len()).unwrap_or(u32::MAX);
 
-        let from = usize::try_from(offset).unwrap_or(usize::MAX).min(listing.tracks.len());
+        let from = usize::try_from(offset)
+            .unwrap_or(usize::MAX)
+            .min(listing.tracks.len());
         let to = (from + usize::from(PAGE)).min(listing.tracks.len());
         let (items, whole) = self.tracks(&listing.tracks[from..to]).await?;
 
@@ -456,16 +453,12 @@ impl ApiClient {
             .request(
                 Method::Get,
                 "/me/tracks",
-                &[
-                    ("limit", PAGE.to_string()),
-                    ("offset", offset.to_string()),
-                ],
+                &[("limit", PAGE.to_string()), ("offset", offset.to_string())],
                 NO_BODY,
             )
             .await?;
         Ok(page.map_into(|entry| entry.item.and_then(wire::FullTrack::into_track)))
     }
-
 
     /// Saves tracks.
     pub async fn save_tracks(&self, ids: &[TrackId]) -> Result<(), ApiError> {
@@ -586,7 +579,6 @@ impl ApiClient {
         reply.into_artist().ok_or(ApiError::NotFound)
     }
 
-
     /// One page of what this artist released.
     pub async fn artist_albums(&self, id: &ArtistId, offset: u32) -> Result<Page<Album>, ApiError> {
         let page: wire::Paged<wire::SimpleAlbum> = self
@@ -692,8 +684,6 @@ impl ApiClient {
     }
 
     // -- radio -------------------------------------------------------------------------------
-
-
 }
 
 /// What a request with no body sends.
@@ -774,7 +764,9 @@ mod tests {
             "snapshot_id": "abc"
         }"#;
         let wire: wire::SimplePlaylist = serde_json::from_str(json).expect("playlist parses");
-        let playlist = wire.into_playlist("leo").expect("playlist has an identifier");
+        let playlist = wire
+            .into_playlist("leo")
+            .expect("playlist has an identifier");
 
         assert!(!playlist.kind.is_editable());
         assert_eq!(playlist.total_tracks, 30);
@@ -786,7 +778,8 @@ mod tests {
 
     #[test]
     fn counts_a_page_that_has_more() {
-        let json = r#"{"items": [{"id": "a", "name": "A", "duration_ms": 1}], "total": 40, "offset": 0}"#;
+        let json =
+            r#"{"items": [{"id": "a", "name": "A", "duration_ms": 1}], "total": 40, "offset": 0}"#;
         let paged: wire::Paged<wire::FullTrack> = serde_json::from_str(json).expect("page parses");
         let page = paged.map_into(wire::FullTrack::into_track);
 
@@ -851,9 +844,18 @@ mod tests {
                 height: Some(300),
             },
         ];
-        assert_eq!(pick_image(&images, 300).map(|it| it.url.as_str()), Some("mid"));
-        assert_eq!(pick_image(&images, 640).map(|it| it.url.as_str()), Some("big"));
-        assert_eq!(pick_image(&images, 50).map(|it| it.url.as_str()), Some("small"));
+        assert_eq!(
+            pick_image(&images, 300).map(|it| it.url.as_str()),
+            Some("mid")
+        );
+        assert_eq!(
+            pick_image(&images, 640).map(|it| it.url.as_str()),
+            Some("big")
+        );
+        assert_eq!(
+            pick_image(&images, 50).map(|it| it.url.as_str()),
+            Some("small")
+        );
     }
 
     #[test]

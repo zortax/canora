@@ -32,9 +32,8 @@ pub fn Art(
 
     // Fetch when the pictures change, and once at the start.
     let watching = RenderEffect::new(move |_| {
-        let url = images.with(|images| {
-            crate::models::pick_image(images, want).map(|image| image.url.clone())
-        });
+        let url = images
+            .with(|images| crate::models::pick_image(images, want).map(|image| image.url.clone()));
         let Some(url) = url else {
             source.set(None);
             return;

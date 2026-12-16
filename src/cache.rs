@@ -298,11 +298,10 @@ impl Cache {
         use crate::api::direct::Entry;
         use std::collections::HashMap;
 
-        let rows = sqlx::query!(
-            "SELECT kind, id, name, folder_id FROM library_entry ORDER BY position"
-        )
-        .fetch_all(&self.pool)
-        .await;
+        let rows =
+            sqlx::query!("SELECT kind, id, name, folder_id FROM library_entry ORDER BY position")
+                .fetch_all(&self.pool)
+                .await;
 
         let Ok(rows) = rows else {
             return Vec::new();
@@ -324,7 +323,10 @@ impl Cache {
             }
 
             let id = PlaylistId(row.id);
-            match row.folder_id.and_then(|folder| folders.get(&folder).copied()) {
+            match row
+                .folder_id
+                .and_then(|folder| folders.get(&folder).copied())
+            {
                 Some(at) => {
                     if let Some(Entry::Folder { playlists, .. }) = entries.get_mut(at) {
                         playlists.push(id);
@@ -546,10 +548,7 @@ impl Cache {
     /// known to every other. This is what keeps the playlists Spotify makes cheap: the Web API
     /// serves those one track at a time, and most of a station or a weekly mix is music the
     /// account has already seen.
-    pub async fn known_tracks(
-        &self,
-        ids: &[TrackId],
-    ) -> std::collections::HashMap<TrackId, Track> {
+    pub async fn known_tracks(&self, ids: &[TrackId]) -> std::collections::HashMap<TrackId, Track> {
         let mut found = std::collections::HashMap::new();
         // SQLite takes a limited number of bound values, so ask in batches.
         //
@@ -624,7 +623,6 @@ impl Cache {
             tracing::warn!(%error, "cannot keep the tracks");
         }
     }
-
 
     /// The saved tracks whose details are known, most recently saved first.
     async fn liked_tracks(&self) -> Vec<Track> {
@@ -992,7 +990,6 @@ impl Cache {
             self.mark_fetched(&list.as_str(), "").await;
         }
     }
-
 }
 
 /// Writes one album's own details.
@@ -1276,7 +1273,8 @@ mod tests {
             pub fn new() -> Self {
                 static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
                 let count = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                let path = std::env::temp_dir().join(format!("canora-test-{}-{count}", std::process::id()));
+                let path = std::env::temp_dir()
+                    .join(format!("canora-test-{}-{count}", std::process::id()));
                 std::fs::create_dir_all(&path).expect("the directory is made");
                 Self(path)
             }
@@ -1330,7 +1328,10 @@ mod tests {
         assert_eq!(read.len(), 2);
         assert_eq!(read[0].name, "One");
         assert!(read[0].kind.is_editable());
-        assert!(!read[1].kind.is_editable(), "a followed playlist stays read-only");
+        assert!(
+            !read[1].kind.is_editable(),
+            "a followed playlist stays read-only"
+        );
 
         // A later reading with no cover and without the second playlist keeps the first one's
         // revision and drops the second.
@@ -1404,10 +1405,25 @@ mod tests {
             .put_tracks(&ListKey::Playlist("one".to_owned()), &[track("a")])
             .await;
         cache
-            .put_tracks(&ListKey::Playlist("two".to_owned()), &[track("b"), track("c")])
+            .put_tracks(
+                &ListKey::Playlist("two".to_owned()),
+                &[track("b"), track("c")],
+            )
             .await;
 
-        assert_eq!(cache.tracks(&ListKey::Playlist("one".to_owned())).await.len(), 1);
-        assert_eq!(cache.tracks(&ListKey::Playlist("two".to_owned())).await.len(), 2);
+        assert_eq!(
+            cache
+                .tracks(&ListKey::Playlist("one".to_owned()))
+                .await
+                .len(),
+            1
+        );
+        assert_eq!(
+            cache
+                .tracks(&ListKey::Playlist("two".to_owned()))
+                .await
+                .len(),
+            2
+        );
     }
 }

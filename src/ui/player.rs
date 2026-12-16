@@ -8,13 +8,13 @@ use zgui::{component, view};
 use zgui_ui::prelude::*;
 
 use crate::player::RepeatMode;
+use crate::ui::Erase;
 use crate::ui::art::ArtProps;
-use crate::ui::like::LikeButtonProps;
-use crate::ui::queue::QueueButtonProps;
 use crate::ui::format;
 use crate::ui::icons::{IconProps, IconSize, art};
+use crate::ui::like::LikeButtonProps;
+use crate::ui::queue::QueueButtonProps;
 use crate::ui::router::Route;
-use crate::ui::Erase;
 use crate::ui::state::ui;
 
 /// How often the position on the bar is redrawn while audio runs.
@@ -92,13 +92,10 @@ pub fn PlayerBar() -> impl IntoView {
         }
     });
 
-    let volume = Binding::controlled(
-        Signal::derive_local(move || playback.volume.get()),
-        {
-            let app = app.clone();
-            move |value: f64| app.services.player.set_volume(value)
-        },
-    );
+    let volume = Binding::controlled(Signal::derive_local(move || playback.volume.get()), {
+        let app = app.clone();
+        move |value: f64| app.services.player.set_volume(value)
+    });
 
     let playing = Signal::derive_local(move || playback.status.get().is_playing());
     let has_track = Signal::derive_local(move || playback.playing.with(Option::is_some));

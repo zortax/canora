@@ -90,8 +90,6 @@ impl Services {
         self.player.session_replaced(session);
         Ok(())
     }
-
-
 }
 
 /// Builds everything the interface uses. Touches no network.
@@ -127,11 +125,16 @@ pub async fn start(
     let (desktop_tx, desktop_rx) = tokio::sync::mpsc::unbounded_channel();
     // The watchdog reports an outage on the same channel, so it keeps a sender of its own.
     let outages = events.clone();
-    let player = crate::player::spawn(standby.session.clone(), credentials, &runtime, move |event| {
-        // A closed channel means the window is gone. The engine stops with it.
-        let _ = desktop_tx.send(event.clone());
-        let _ = events.send(event);
-    })?;
+    let player = crate::player::spawn(
+        standby.session.clone(),
+        credentials,
+        &runtime,
+        move |event| {
+            // A closed channel means the window is gone. The engine stops with it.
+            let _ = desktop_tx.send(event.clone());
+            let _ = events.send(event);
+        },
+    )?;
     crate::desktop::relay(&runtime, player.clone(), desktop_rx);
 
     // A picture that never arrives must not hold the ask open: every later reader of that address

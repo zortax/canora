@@ -107,7 +107,9 @@ impl ImageCache {
 
         let mut state = self.state.lock().await;
         if result.is_err() {
-            state.failed.insert(url.to_owned(), std::time::Instant::now());
+            state
+                .failed
+                .insert(url.to_owned(), std::time::Instant::now());
         }
         if let Ok(src) = &result
             && let Some(bytes) = state.registered.get(url)
@@ -274,9 +276,15 @@ mod tests {
 
     #[test]
     fn names_a_file_after_the_picture() {
-        let cache = ImageCache::new(reqwest::Client::new(), std::env::temp_dir().join("canora-test"));
+        let cache = ImageCache::new(
+            reqwest::Client::new(),
+            std::env::temp_dir().join("canora-test"),
+        );
         let path = cache.path_for("https://i.scdn.co/image/ab67616d0000b273886");
-        let name = path.file_name().and_then(|name| name.to_str()).unwrap_or("");
+        let name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("");
         assert!(name.starts_with("ab67616d0000b273886-"), "{name}");
     }
 
@@ -284,7 +292,10 @@ mod tests {
     fn two_covers_ending_the_same_way_get_two_files() {
         // Every Discover Weekly and Wrapped cover ends in the language it was drawn for. Naming
         // a file after that alone put them all in one place.
-        let cache = ImageCache::new(reqwest::Client::new(), std::env::temp_dir().join("canora-test"));
+        let cache = ImageCache::new(
+            reqwest::Client::new(),
+            std::env::temp_dir().join("canora-test"),
+        );
         let one = cache.path_for("https://pickasso.spotifycdn.com/image/aaa/dt/v1/img/dw/cover/en");
         let two = cache.path_for("https://pickasso.spotifycdn.com/image/bbb/dt/v1/img/dw/cover/en");
         assert_ne!(one, two);
@@ -292,7 +303,10 @@ mod tests {
 
     #[test]
     fn the_same_address_names_the_same_file() {
-        let cache = ImageCache::new(reqwest::Client::new(), std::env::temp_dir().join("canora-test"));
+        let cache = ImageCache::new(
+            reqwest::Client::new(),
+            std::env::temp_dir().join("canora-test"),
+        );
         let url = "https://i.scdn.co/image/ab67616d0000b273886";
         assert_eq!(cache.path_for(url), cache.path_for(url));
     }

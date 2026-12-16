@@ -9,8 +9,8 @@ mod images;
 mod library;
 mod models;
 mod player;
-mod session;
 mod services;
+mod session;
 mod spike;
 mod ui;
 
@@ -71,7 +71,9 @@ fn main() -> anyhow::Result<()> {
         }
         // `canora sp <endpoint>` reports what one session endpoint answers.
         Some("sp") => {
-            let path = args.next().unwrap_or_else(|| "/playlist/v2/rootlist".to_owned());
+            let path = args
+                .next()
+                .unwrap_or_else(|| "/playlist/v2/rootlist".to_owned());
             return tokio.handle().block_on(spclient(&path));
         }
         // `canora station <track-id>` reports what the session's radio endpoints answer.
@@ -149,7 +151,10 @@ async fn play(runtime: tokio::runtime::Handle) -> anyhow::Result<()> {
         .context("cannot connect")?;
     let api = crate::api::ApiClient::new(&login).await;
 
-    let saved = api.saved_tracks(0).await.context("cannot read saved tracks")?;
+    let saved = api
+        .saved_tracks(0)
+        .await
+        .context("cannot read saved tracks")?;
     let tracks: Vec<_> = saved.items.into_iter().take(3).collect();
     anyhow::ensure!(!tracks.is_empty(), "there are no saved tracks to play");
     for track in &tracks {
@@ -262,7 +267,11 @@ async fn cover(url: &str) -> anyhow::Result<()> {
     match client.get(url).send().await {
         Ok(response) => {
             let status = response.status();
-            let bytes = response.bytes().await.map(|it| it.len()).unwrap_or_default();
+            let bytes = response
+                .bytes()
+                .await
+                .map(|it| it.len())
+                .unwrap_or_default();
             tracing::info!(%status, bytes, took = ?started.elapsed(), %url, "picture");
         }
         Err(error) => tracing::warn!(%error, took = ?started.elapsed(), %url, "cannot fetch"),
@@ -376,7 +385,10 @@ async fn check() -> anyhow::Result<()> {
         );
     }
 
-    let saved = api.saved_tracks(0).await.context("cannot read saved tracks")?;
+    let saved = api
+        .saved_tracks(0)
+        .await
+        .context("cannot read saved tracks")?;
     tracing::info!(count = saved.total, "liked songs");
     if let Some(track) = saved.items.first() {
         tracing::info!(name = %track.name, by = %track.artist_line(), "first saved track");

@@ -98,7 +98,8 @@ impl Http {
 
     /// Sends one request and returns the reply as text.
     pub async fn text(&self, method: Method, path: &str) -> Result<String, ApiError> {
-        self.send::<serde_json::Value>(method, path, &[], None).await
+        self.send::<serde_json::Value>(method, path, &[], None)
+            .await
     }
 
     /// Sends one request and drops the reply.

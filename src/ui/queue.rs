@@ -4,10 +4,10 @@
 //! carry no icons: the list can be long, and every icon costs a rasteriser pass.
 
 use zgui::prelude::*;
-use zgui::{component, view};
-use zgui_ui::prelude::*;
-use zgui_ui::OverlayState;
 use zgui::vocab::HasPopup;
+use zgui::{component, view};
+use zgui_ui::OverlayState;
+use zgui_ui::prelude::*;
 
 use crate::ui::Erase;
 use crate::ui::format;

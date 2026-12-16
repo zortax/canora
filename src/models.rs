@@ -16,14 +16,20 @@ macro_rules! id {
         impl $name {
             /// The identifier as text.
             #[must_use]
-            #[allow(dead_code, reason = "every identifier type offers the same two accessors")]
+            #[allow(
+                dead_code,
+                reason = "every identifier type offers the same two accessors"
+            )]
             pub fn as_str(&self) -> &str {
                 &self.0
             }
 
             /// The Spotify URI for this identifier.
             #[must_use]
-            #[allow(dead_code, reason = "every identifier type offers the same two accessors")]
+            #[allow(
+                dead_code,
+                reason = "every identifier type offers the same two accessors"
+            )]
             pub fn uri(&self) -> String {
                 format!("spotify:{}:{}", $kind, self.0)
             }
@@ -123,7 +129,6 @@ impl Track {
             .collect::<Vec<_>>()
             .join(", ")
     }
-
 }
 
 /// What kind of release an album is.
@@ -179,7 +184,10 @@ pub enum PlaylistKind {
     ///
     /// The saved tracks have a view of their own rather than a row in the playlist list, so
     /// nothing builds this yet. It stays because the kind is what decides read-only.
-    #[allow(dead_code, reason = "the saved tracks reach the interface through their own view")]
+    #[allow(
+        dead_code,
+        reason = "the saved tracks reach the interface through their own view"
+    )]
     Liked,
     /// A playlist this person owns. Everything may be edited.
     Owned,

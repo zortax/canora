@@ -22,8 +22,6 @@ impl Radio {
         Self { session }
     }
 
-
-
     /// The track identifiers the session's station endpoint returns.
     ///
     /// The reply lists the station's tracks in play order. Read that list. Walk the whole document

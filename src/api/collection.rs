@@ -134,7 +134,10 @@ pub async fn delta(session: &Session, token: &str) -> Result<Option<Delta>, Coll
 /// Posts one protobuf message to the collection service.
 async fn post(session: &Session, path: &str, body: &[u8]) -> Result<Vec<u8>, CollectionError> {
     let mut headers = http::HeaderMap::new();
-    headers.insert(http::header::CONTENT_TYPE, http::HeaderValue::from_static(PROTO));
+    headers.insert(
+        http::header::CONTENT_TYPE,
+        http::HeaderValue::from_static(PROTO),
+    );
     headers.insert(http::header::ACCEPT, http::HeaderValue::from_static(PROTO));
     Ok(session
         .spclient()
@@ -181,7 +184,9 @@ fn item(bytes: &[u8]) -> Result<Item, protobuf::Error> {
 fn skip(input: &mut CodedInputStream<'_>, tag: u32) -> Result<(), protobuf::Error> {
     match WireType::new(tag & 7) {
         Some(wire) => input.skip_field(wire),
-        None => Err(protobuf::Error::from(std::io::Error::other("unknown wire type"))),
+        None => Err(protobuf::Error::from(std::io::Error::other(
+            "unknown wire type",
+        ))),
     }
 }
 

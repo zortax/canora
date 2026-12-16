@@ -136,7 +136,10 @@ pub enum AuthPhase {
     /// Connected.
     Ready,
     /// Stopped, with the reason.
-    #[allow(dead_code, reason = "the console reports it; the window opens only after a login")]
+    #[allow(
+        dead_code,
+        reason = "the console reports it; the window opens only after a login"
+    )]
     Failed(String),
 }
 
@@ -447,7 +450,10 @@ fn session_config() -> SessionConfig {
 
 /// The identifier this installation uses, made the first time it is asked for.
 fn device_id() -> Option<String> {
-    let path = crate::config::cache_dir().ok()?.join("credentials").join("device-id");
+    let path = crate::config::cache_dir()
+        .ok()?
+        .join("credentials")
+        .join("device-id");
     if let Ok(text) = std::fs::read_to_string(&path) {
         let text = text.trim();
         if !text.is_empty() {
@@ -471,7 +477,9 @@ fn refresh_path() -> Result<PathBuf, AuthError> {
 /// This sits beside the credentials it describes, inside the directory [`forget`] removes, so the
 /// note cannot outlive what it refers to.
 fn minted_by_path() -> Result<PathBuf, AuthError> {
-    Ok(crate::config::cache_dir()?.join("credentials").join("minted-by"))
+    Ok(crate::config::cache_dir()?
+        .join("credentials")
+        .join("minted-by"))
 }
 
 /// Whether the credentials on disk are ones the session can still use.
@@ -583,10 +591,10 @@ async fn login_in_browser(
     client_id: ClientId,
     scopes: &'static [&'static str],
 ) -> Result<OAuthToken, AuthError> {
-    Ok(tokio::task::spawn_blocking(move || {
-        oauth_client(&client_id, scopes)?.get_access_token()
-    })
-    .await??)
+    Ok(
+        tokio::task::spawn_blocking(move || oauth_client(&client_id, scopes)?.get_access_token())
+            .await??,
+    )
 }
 
 /// Connects a session and collects what the Web API needs.
@@ -651,7 +659,10 @@ mod tests {
             .store(true, std::sync::atomic::Ordering::Relaxed);
         standby.session.get().shutdown();
 
-        assert!(standby.is_dead(), "a connected session that shut down is dead");
+        assert!(
+            standby.is_dead(),
+            "a connected session that shut down is dead"
+        );
 
         let failure = link(&standby, |_| {}).await;
         assert!(

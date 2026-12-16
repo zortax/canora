@@ -172,8 +172,7 @@ pub async fn meta(path: &str, kind: &str) -> anyhow::Result<()> {
                         );
                     }
                     _ => {
-                        let artist =
-                            librespot_protocol::metadata::Artist::parse_from_bytes(value)?;
+                        let artist = librespot_protocol::metadata::Artist::parse_from_bytes(value)?;
                         tracing::info!(
                             uri = %data.entity_uri,
                             name = %artist.name(),
@@ -216,7 +215,8 @@ pub async fn liked_delta() -> anyhow::Result<()> {
 
     // PageRequest { username = 1, set = 2, pagination_token = 3, limit = 4 }
     let started = Instant::now();
-    let (mut pages, mut tracks, mut others, mut next, mut token) = (0, 0, 0, String::new(), String::new());
+    let (mut pages, mut tracks, mut others, mut next, mut token) =
+        (0, 0, 0, String::new(), String::new());
     loop {
         let mut page = Vec::new();
         {

@@ -92,11 +92,7 @@ pub fn Shell(
 /// The window buttons and the resize edges are the desktop's own wherever it keeps its frame, and
 /// a second set drawn over them would be two of everything.
 fn own_frame(view: impl IntoView + 'static) -> AnyView {
-    if PLATFORM_FRAME {
-        ().any()
-    } else {
-        view.any()
-    }
+    if PLATFORM_FRAME { ().any() } else { view.any() }
 }
 
 /// The strip across the top.
@@ -193,7 +189,9 @@ fn LinkMark() -> impl IntoView {
     let state = app.state;
 
     let broken = Signal::derive_local(move || {
-        state.link.with(|link| matches!(link, crate::ui::state::Link::Broken(_)))
+        state
+            .link
+            .with(|link| matches!(link, crate::ui::state::Link::Broken(_)))
     });
     let why = Signal::derive_local(move || {
         state.link.with(|link| match link {

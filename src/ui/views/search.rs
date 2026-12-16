@@ -170,7 +170,12 @@ pub fn SearchView() -> impl IntoView {
             let offset = u32::try_from(results.with_untracked(|it| it.count(kind))).unwrap_or(0);
             let (app, paging) = (app.clone(), paging.clone());
             spawn_local(async move {
-                match app.services.api.search_page(&query, Some(kind), offset).await {
+                match app
+                    .services
+                    .api
+                    .search_page(&query, Some(kind), offset)
+                    .await
+                {
                     Ok(page) if state.query.get_untracked().trim() == query => {
                         results.update(|it| it.extend(kind, page));
                         results.with_untracked(|it| remember(&query, it));

@@ -8,13 +8,16 @@ use zgui_ui::prelude::*;
 
 use crate::models::{ImageRef, Track};
 use crate::player::PlayContext;
+use crate::ui::Erase;
 use crate::ui::art::ArtProps;
 use crate::ui::icons::{IconProps, IconSize, art};
-use crate::ui::Erase;
 use crate::ui::state::ui;
 
 /// The block above a list of tracks.
-#[expect(clippy::too_many_arguments, reason = "each one is a prop the view! macro names")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each one is a prop the view! macro names"
+)]
 #[component]
 pub fn Header(
     /// What kind of thing this is, above the name.

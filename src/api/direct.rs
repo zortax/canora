@@ -101,7 +101,11 @@ pub async fn rootlist(session: &Session) -> Option<Rootlist> {
 
     loop {
         tracing::debug!(endpoint = "rootlist", from = uris.len(), "session request");
-        let bytes = match session.spclient().get_rootlist(uris.len(), Some(PAGE)).await {
+        let bytes = match session
+            .spclient()
+            .get_rootlist(uris.len(), Some(PAGE))
+            .await
+        {
             Ok(bytes) => bytes,
             Err(error) => {
                 tracing::info!(%error, "the session will not describe the library");
@@ -131,7 +135,9 @@ pub async fn rootlist(session: &Session) -> Option<Rootlist> {
             let owner = meta.owner_username();
             playlists.push(Playlist {
                 id: Some(PlaylistId(id.to_owned())),
-                name: attributes.map(|it| it.name().to_owned()).unwrap_or_default(),
+                name: attributes
+                    .map(|it| it.name().to_owned())
+                    .unwrap_or_default(),
                 kind: if owner == me {
                     PlaylistKind::Owned
                 } else {
