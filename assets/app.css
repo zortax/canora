@@ -118,9 +118,9 @@
     .lyr__pane { flex: 1 1 0; min-height: 0; }
     .lyr__head {
         flex: 0 0 auto;
+        height: 36px;
         align-items: center;
-        justify-content: space-between;
-        padding: var(--zui-space-sm) var(--zui-space-sm) var(--zui-space-xs) var(--zui-space-lg);
+        padding: var(--zui-space-xs) var(--zui-space-lg) 0;
     }
     .lyr__title {
         font-size: var(--zui-type-size-sm);
@@ -823,6 +823,11 @@
     /* Shuffle and repeat: muted while off, the primary colour while on. */
     .zui-button.bar__mode { color: var(--zui-color-muted-foreground); }
     .zui-button.bar__mode-on { color: var(--zui-color-primary); }
+    /* A button that opens a panel shows it is open the way a pressed key does: filled. */
+    .zui-button.bar__toggle-on {
+        background-color: var(--zui-color-accent);
+        color: var(--zui-color-accent-foreground);
+    }
     .bar__seek {
         align-items: center;
         gap: var(--zui-space-sm);

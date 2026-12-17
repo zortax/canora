@@ -290,8 +290,8 @@ pub fn LyricsButton() -> impl IntoView {
         Button(
             variant = ButtonVariant::Ghost,
             size = ButtonSize::IconSm,
-            class = "bar__mode",
-            class:bar__mode-on = move || prefs.open.get(),
+            class = "bar__toggle",
+            class:bar__toggle-on = move || prefs.open.get(),
             on:click = move |_| prefs.open.update(|it| *it = !*it)
         ) {
             Icon(svg = art::LYRICS, size = IconSize::Sm, label = "Lyrics")
@@ -395,7 +395,6 @@ enum Shown {
 fn LyricsPane() -> impl IntoView {
     let app = ui();
     let playback = app.playback;
-    let prefs = prefs();
     let track = Memo::new(move |_| playback.current_id());
     let shown = RwSignal::new_local(Shown::Idle);
     // Bumped by "Try again".
@@ -437,13 +436,6 @@ fn LyricsPane() -> impl IntoView {
         column(class = "lyr__pane") {
             row(class = "lyr__head") {
                 text(class = "lyr__title") {"Lyrics"}
-                Button(
-                    variant = ButtonVariant::Ghost,
-                    size = ButtonSize::IconXs,
-                    on:click = move |_| prefs.open.set(false)
-                ) {
-                    Icon(svg = art::WINDOW_CLOSE, size = IconSize::Xs, label = "Close the lyrics")
-                }
             }
             {move || body(shown.get(), again)}
         }
